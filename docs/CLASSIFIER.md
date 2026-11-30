@@ -42,7 +42,13 @@ v2 换了数据（正样本 = safebooru 的 `meme` 标签，难负样本 = 带�
 
 ## 数据和训练
 
-数据不进仓库（`/data/` 已在 `.gitignore` 里），仓库里只有训练出来的头。要复现，按顺序跑四个工具：
+数据集的**图片**不进仓库（`.gitignore` 里 `/data/*` 挡住 ~3.5 GB 第三方图片），但**清单**进：
+`data/manifests/kind8.jsonl`（10,819 行，含每张图的来源、类别、train/val 归属）和
+`data/manifests/extra.jsonl`（3,696 行外部池子），理由和字段说明见
+[data/manifests/README.md](../data/manifests/README.md)。别人不用下载图片就能核对验证集是怎么切的。
+重建图片后跑 `python tools\sync_manifests.py --check` 比对，清单过期会以 1 退出。
+
+仓库里能直接用的训练产物只有那个头（`plugins/kind/head.onnx`，20 KB）。要复现，按顺序跑四个工具：
 
 ```bat
 REM 1) 四个「桶」的基础图：插画 / 照片 / 截图 + 一批欧美梗图

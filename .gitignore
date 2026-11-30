@@ -18,7 +18,11 @@ meme_chahua_samples/
 
 # runtime state (journal, caches) -- added later. Anchored to the repo root so
 # it does not swallow source data such as src/albumcat/data/tag_zh.json.
-/data/
+# Exception: the dataset manifests (paths + labels + train/val split, no image
+# bytes) are small text and worth committing -- they make the 2,170-image val
+# split auditable without shipping ~3.5 GB of third-party images.
+/data/*
+!/data/manifests/
 
 # build outputs: the Aves fork's APK is a build artifact, not a source --
 # publish it as a GitHub Release asset instead. dist/ also holds the course
