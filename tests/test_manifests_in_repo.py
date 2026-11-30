@@ -1,6 +1,6 @@
 """The committed dataset manifests: `data/manifests/*.jsonl`.
 
-The 10,819 pictures now live in the repo too (`data/datasets/kind8/<class>/*.jpg`, 872 MB),
+The 10,819 pictures now live in the repo too (`data/datasets/kind8/<class>/*.jpg`, 791 MiB),
 but the manifests stay the auditable half: the images say *what* was trained on, the
 manifest says *where each picture came from* and *which side of the split it landed on*.
 These tests pin what "auditable" has to mean:

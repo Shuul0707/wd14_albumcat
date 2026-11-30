@@ -213,7 +213,7 @@ src/albumcat/        服务端：配置 / WD14 推理 / 规则 / 插件 / Chines
 aves/                手机端：Aves 的 fork 源码（标签与语义向量存进它自己的 appTags / appVectors 表）
 tools/               命令行入口、构建与验证脚本（albumcat.cmd、aves_build.ps1、verify_aves_tags.py …）
 plugins/             插件目录（`kind/` 就是已训好的四类互斥头，其余是示例）
-data/datasets/kind8/ 分类器的训练图（10,819 张，约 872 MB，clone 完就能直接重训）
+data/datasets/kind8/ 分类器的训练图（10,819 张，约 790 MB（JPEG 原大小，压不动），clone 完就能直接重训）
 data/manifests/      同一批图的清单（路径 / 类别 / 来源 / train-val 归属）
 tests/               pytest：规则、标签字段映射、配置（`python -m pytest`，不用模型）
 docs/                延伸阅读与 UI 证据截图

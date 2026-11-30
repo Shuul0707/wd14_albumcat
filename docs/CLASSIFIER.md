@@ -43,7 +43,7 @@ v2 换了数据（正样本 = safebooru 的 `meme` 标签，难负样本 = 带�
 ## 数据和训练
 
 数据集的**图片和清单都在仓库里**：`data/datasets/kind8/<类>/*.jpg` 就是那 10,819 张训练图
-（约 872 MB——插画 2,354、梗图 5,598、照片 2,270、截图 597），`data/manifests/kind8.jsonl` 是
+（829,733,697 B ≈ 791 MiB——插画 2,354、梗图 5,598、照片 2,270、截图 597），`data/manifests/kind8.jsonl` 是
 同一批图的索引（每行的来源、类别、train/val 归属），字段说明见
 [data/manifests/README.md](../data/manifests/README.md)。**clone 完就能直接训练，不用跑下载器**。
 

@@ -7,10 +7,10 @@
 ## 图片也在仓库里
 
 ```text
-data/datasets/kind8/插画/   2,354 张
-data/datasets/kind8/梗图/   5,598 张
-data/datasets/kind8/照片/   2,270 张
-data/datasets/kind8/截图/     597 张   → 共 10,819 张，约 872 MB
+data/datasets/kind8/插画/   2,354 张   158 MB
+data/datasets/kind8/梗图/   5,598 张   305 MB
+data/datasets/kind8/照片/   2,270 张   268 MB
+data/datasets/kind8/截图/     597 张    60 MB   → 共 10,819 张，791 MiB（829,733,697 B）
 ```
 
 clone 下来就能直接训练，不用再跑下载器：
