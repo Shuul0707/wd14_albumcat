@@ -42,13 +42,17 @@ v2 换了数据（正样本 = safebooru 的 `meme` 标签，难负样本 = 带�
 
 ## 数据和训练
 
-数据集的**图片**不进仓库（`.gitignore` 里 `/data/*` 挡住 ~3.5 GB 第三方图片），但**清单**进：
-`data/manifests/kind8.jsonl`（10,819 行，含每张图的来源、类别、train/val 归属）和
-`data/manifests/extra.jsonl`（3,696 行外部池子），理由和字段说明见
-[data/manifests/README.md](../data/manifests/README.md)。别人不用下载图片就能核对验证集是怎么切的。
-重建图片后跑 `python tools\sync_manifests.py --check` 比对，清单过期会以 1 退出。
+数据集的**图片和清单都在仓库里**：`data/datasets/kind8/<类>/*.jpg` 就是那 10,819 张训练图
+（约 872 MB——插画 2,354、梗图 5,598、照片 2,270、截图 597），`data/manifests/kind8.jsonl` 是
+同一批图的索引（每行的来源、类别、train/val 归属），字段说明见
+[data/manifests/README.md](../data/manifests/README.md)。**clone 完就能直接训练，不用跑下载器**。
 
-仓库里能直接用的训练产物只有那个头（`plugins/kind/head.onnx`，20 KB）。要复现，按顺序跑四个工具：
+不在仓库里的：特征缓存 `kind8/*.npz`（82 MB，重算比搬运快）和上游原始池子
+（`data/datasets/raw`、`extra`、`kindset5`，共约 3.5 GB）——`kind8` 就是它们被硬链接进来的
+最终训练集，只有想换更大的池子才需要重建。重建时按顺序跑下面四个工具，再跑
+`python tools\sync_manifests.py --check` 比对清单（过期会以 1 退出）。
+
+要改这个头本身，输入是「1280 维特征 + 标签」，而特征是从仓库里那批图现算的：
 
 ```bat
 REM 1) 四个「桶」的基础图：插画 / 照片 / 截图 + 一批欧美梗图

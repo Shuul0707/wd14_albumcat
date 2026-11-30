@@ -1,11 +1,31 @@
-# 数据集清单（只有文字，没有图）
+# 数据集清单（文字版索引）
 
 这两个 `.jsonl` 是训练四类画面分类器时用的**清单**：每行一张图，记着它的相对路径、
-类别、来源和归属（train / val）。图片本身不在仓库里（`.gitignore` 里 `/data/*` 只放行
-`data/manifests/`），要自己跑下载脚本重建。
+类别、来源和归属（train / val）。图片本身也在仓库里（见下一节），清单仍然单独保留，
+因为「来源」和「这一轮切了谁进验证集」这两件事只有它能回答——扫目录是扫不出来的。
 
-把它们放进来的理由只有一个：让切分和来源可以被人核对。别人不必下载 3.5 GB 第三方图片
-就能回答「2,170 张验证集是怎么切的」「梗图为什么占一半」「跨类去重删了哪些」。
+## 图片也在仓库里
+
+```text
+data/datasets/kind8/插画/   2,354 张
+data/datasets/kind8/梗图/   5,598 张
+data/datasets/kind8/照片/   2,270 张
+data/datasets/kind8/截图/     597 张   → 共 10,819 张，约 872 MB
+```
+
+clone 下来就能直接训练，不用再跑下载器：
+
+```bat
+python tools\train_feature_plugin.py --data data\datasets\kind8 --loss ce --class-weight ^
+  --semantic --out plugins\kind --id kind --name 画面类型 --target tag --threshold 0.5 ^
+  --epochs 400 --lr 0.05 --l2 3e-3 --binary-label 插画 --priority 10
+```
+
+（`.npz` 特征缓存和 `kind8/manifest.jsonl` 没有进仓库：前者 82 MB 且能重算，后者是
+本目录 `kind8.jsonl` 的副本。两者的生成方法都在 `docs\CLASSIFIER.md`。）
+
+上游的原始池子（`data/datasets/raw`、`data/datasets/extra`、`data/datasets/kindset5`）仍然
+不进仓库——`kind8` 里就是它们被硬链接进来的最终训练集，要重跑下载器才需要那 3.5 GB。
 
 ## 文件
 

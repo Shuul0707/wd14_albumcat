@@ -1,8 +1,16 @@
 """The committed dataset manifests: `data/manifests/*.jsonl`.
 
-Only the manifests live in the repo (paths, labels, split); the images do not, because
-they are 3.5 GB of third-party pictures under a dozen different licenses. The manifest is
-the part worth auditing, so these tests pin what "auditable" has to mean:
+The 10,819 pictures now live in the repo too (`data/datasets/kind8/<class>/*.jpg`, 872 MB),
+but the manifests stay the auditable half: the images say *what* was trained on, the
+manifest says *where each picture came from* and *which side of the split it landed on*.
+These tests pin what "auditable" has to mean:
+
+* every row points at a path *inside* `data/datasets/`, never at an absolute path from
+  someone's laptop (that leaks a home directory and breaks on every other machine);
+* a path appears once -- no image counted in two classes, no image in both splits;
+* the classes are exactly the four the shipped head knows about;
+* the val split is the deterministic fifth the docs promise, not whatever a rebuild
+  happened to produce.
 
 * every row points at a path *inside* `data/datasets/`, never at an absolute path from
   someone's laptop (that leaks a home directory and breaks on every other machine);
