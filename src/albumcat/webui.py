@@ -1,17 +1,8 @@
-"""The little web page that lets a human look at the classifiers.
+"""The self-contained gallery served by ``albumcat serve`` at ``/ui``.
 
-Served by ``albumcat serve`` at ``/ui``; the page itself posts images to
-``/classify`` and draws the *unfiltered* class scores, which the phone never
-sees (it only ever receives the winning tag).  It exists because "梗图基本都被
-分成了插画" is impossible to argue about from a tag list that has already thrown
-the runner-up away.
-
-The usual way in is a folder: pick one (or drop it on the page), every image is
-tiled, then one button classifies the lot and re-tiles them under their four
-classes.  Nothing is uploaded until that button is pressed.
-
-No dependencies, no build step, no CDN: one HTML string with inline CSS and JS,
-so it works on a laptop that is offline except for the LAN.
+The browser owns the imported files and search index. It sends resized images
+to ``/classify`` only when indexing is requested and text to ``/encode_text``
+when a semantic search is submitted.
 """
 
 from __future__ import annotations
@@ -21,17 +12,18 @@ INDEX_HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>albumcat · 分类效果</title>
+<title>albumcat · 图库</title>
 <style>
   :root {
-    --bg: #0f1115;
-    --panel: #171a21;
-    --panel-2: #1e222b;
-    --line: #2b313c;
-    --text: #e7eaf0;
-    --muted: #929cad;
-    --accent: #7aa2f7;
-    --ok: #7ee787;
+    color-scheme: dark;
+    --bg: #111716;
+    --panel: #17201e;
+    --panel-2: #1e2a26;
+    --line: #32413a;
+    --text: #eff5ed;
+    --muted: #a5b6ac;
+    --accent: #b9f0aa;
+    --ok: #b9f0aa;
     --warn: #f0b429;
     --bad: #f7768e;
     --draw: #7aa2f7;
@@ -41,58 +33,76 @@ INDEX_HTML = r"""<!doctype html>
     --none: #6c7688;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
-    margin: 0; padding: 0 24px 60px;
+    margin: 0 auto; padding: 0 clamp(16px, 4vw, 56px) 60px; max-width: 1536px;
     background: var(--bg); color: var(--text);
     font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
   }
-  header { padding-top: 22px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
-  h1 { font-size: 18px; margin: 0 0 4px; }
+  header {
+    min-height: 76px; display: flex; gap: 16px; align-items: center;
+    flex-wrap: wrap; border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; gap: 11px; align-items: center; font-weight: 700; letter-spacing: .03em; }
+  .brand-mark { width: 14px; height: 14px; border: 2px solid var(--accent); border-radius: 4px; }
+  .status { color: var(--muted); font-size: 12px; }
+  h1 { font-size: clamp(26px, 4vw, 40px); margin: 28px 0 12px; line-height: 1.2; letter-spacing: -.03em; }
   .sub { color: var(--muted); font-size: 12px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .grow { flex: 1; }
   code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 
-  /* the toolbar sticks: a folder of 500 tiles is a lot of scrolling */
   .bar {
-    position: sticky; top: 0; z-index: 10;
     display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-    margin: 14px 0 10px; padding: 10px 0;
-    background: linear-gradient(var(--bg) 82%, rgba(15, 17, 21, 0));
+    margin: 12px 0 20px; padding: 12px;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
   }
   button {
     background: var(--panel-2); color: var(--text);
-    border: 1px solid var(--line); border-radius: 8px;
-    padding: 6px 12px; font: inherit; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 7px;
+    padding: 8px 12px; font: inherit; cursor: pointer;
   }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   button:hover:not(:disabled) { border-color: var(--accent); }
-  button:disabled { color: #5b6474; cursor: default; }
-  button.primary { background: #1d2b47; border-color: #365b9e; font-weight: 600; }
-  button.primary:hover:not(:disabled) { border-color: var(--accent); background: #223353; }
-  button.on { border-color: var(--accent); background: #1b2333; }
+  button:disabled { opacity: .55; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #152317; font-weight: 700; }
+  button.primary:hover:not(:disabled) { background: #d4fac9; }
+  button.on { border-color: var(--accent); color: var(--accent); }
   input[type=password] {
     background: var(--panel-2); color: var(--text);
     border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font: inherit; width: 140px;
   }
   .drop {
-    margin: 14px 0; padding: 20px; text-align: center;
-    border: 2px dashed var(--line); border-radius: 12px;
-    background: var(--panel); color: var(--muted); cursor: pointer;
+    margin: 18px 0 0; padding: 38px 18px; text-align: center;
+    border: 1px dashed #647d6b; border-radius: 14px;
+    background: #1d2a23; color: var(--muted);
     transition: border-color .15s, background .15s;
   }
-  .drop.hot { border-color: var(--accent); background: #1b2333; color: var(--text); }
+  .drop .row { justify-content: center; margin-top: 14px; }
+  .drop.hot { border-color: var(--accent); background: #263b2b; }
   .drop b { color: var(--text); }
-  /* once there are tiles, the dropzone stops being the hero and becomes a strip */
-  .drop.slim { margin: 10px 0; padding: 8px 12px; font-size: 12px; border-width: 1px; }
-  .drop.slim .hint { display: none; }
-  .hint { color: #6c7688; font-size: 12px; margin-top: 6px; }
+  .drop.slim { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; text-align: left; padding: 12px; }
+  .drop.slim .row { margin-top: 0; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+  .search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .mode { display: flex; gap: 4px; }
+  .search input {
+    flex: 1 1 220px; min-width: 0; padding: 9px 12px; font: inherit; color: var(--text);
+    border: 1px solid var(--line); border-radius: 7px; background: var(--panel);
+  }
+  .feedback { min-height: 21px; margin: 7px 0 10px; color: var(--muted); font-size: 12px; }
+  .gallery-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0 10px; }
+  .gallery-head .chips { flex: 1; }
+  .pager { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 18px 0 0; }
+  .pager[hidden] { display: none; }
 
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .chip {
     padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
     background: var(--panel); color: var(--muted); cursor: pointer; font-size: 12px;
   }
-  .chip.on { border-color: var(--accent); color: var(--text); background: #1b2333; }
+  .chip.on { border-color: var(--accent); color: var(--accent); background: #29372d; }
   .chip b { color: var(--text); font-weight: 600; }
   .chip .dot, .section .dot {
     display: inline-block; width: 8px; height: 8px; border-radius: 50%;
@@ -104,13 +114,13 @@ INDEX_HTML = r"""<!doctype html>
   .progress .fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
   .progress .text { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
 
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(155px, 46%), 1fr)); gap: 10px; }
   .tile {
     position: relative; border-radius: 10px; overflow: hidden;
-    background: var(--panel); border: 1px solid var(--line);
+    background: var(--panel); border: 1px solid var(--line); padding: 0; min-width: 0;
+    text-align: left;
   }
-  .tile.ready { cursor: zoom-in; }
-  .tile.ready:hover { border-color: var(--accent); }
+  .tile { cursor: zoom-in; }
   .tile img {
     display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #0b0d11;
   }
@@ -121,9 +131,7 @@ INDEX_HTML = r"""<!doctype html>
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .tile .cap {
-    position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 6px 3px;
-    font-size: 10px; color: #cfd6e4;
-    background: linear-gradient(transparent, rgba(0, 0, 0, .78));
+    display: block; padding: 6px 8px; font-size: 11px; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .tile .spin {
@@ -141,7 +149,7 @@ INDEX_HTML = r"""<!doctype html>
   .section h2 {
     font-size: 14px; margin: 0 0 8px;
     display: flex; gap: 8px; align-items: baseline;
-    position: sticky; top: 52px; background: var(--bg); padding: 4px 0; z-index: 5;
+    background: var(--bg); padding: 4px 0;
   }
   .section h2 .n { color: var(--muted); font-weight: 400; font-size: 12px; }
   .section h2 .rule { flex: 1; height: 1px; background: var(--line); }
@@ -149,10 +157,11 @@ INDEX_HTML = r"""<!doctype html>
 
   /* detail sheet: the four bars live here now, one click away from the tile */
   #detail {
-    position: fixed; inset: 0; z-index: 30; display: none;
-    background: rgba(6, 8, 12, .8); padding: 24px; overflow: auto;
+    position: fixed; inset: 0; margin: 0; width: 100%; height: 100%;
+    max-width: none; max-height: none; border: 0; color: var(--text);
+    background: transparent; padding: 24px; overflow: auto;
   }
-  #detail.on { display: block; }
+  #detail::backdrop { background: rgba(6, 8, 12, .8); }
   #detail .panel {
     max-width: 700px; margin: 0 auto;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
@@ -165,15 +174,16 @@ INDEX_HTML = r"""<!doctype html>
   #detail .close { margin-left: auto; }
   /* scoped: an unscoped .bar would also hit the toolbar below */
   #detail .bars { display: flex; flex-direction: column; gap: 6px; }
-  #detail .bar { display: grid; grid-template-columns: 46px 1fr 52px; gap: 8px; align-items: center; font-size: 12px; }
-  #detail .bar .label { color: var(--muted); }
-  #detail .bar .track { height: 8px; border-radius: 999px; background: #0b0d11; overflow: hidden; }
-  #detail .bar .fill { height: 100%; width: 0; background: #2f3a4d; }
-  #detail .bar.win .label { color: var(--text); }
-  #detail .bar.win .fill { background: var(--accent); }
-  #detail .bar .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-  #detail .bar.win .num { color: var(--text); }
+  #detail .score-row { display: grid; grid-template-columns: 46px 1fr 52px; gap: 8px; align-items: center; font-size: 12px; }
+  #detail .score-row .label { color: var(--muted); }
+  #detail .score-row .track { height: 8px; border-radius: 999px; background: #0b0d11; overflow: hidden; }
+  #detail .score-row .fill { height: 100%; width: 0; background: #2f3a4d; }
+  #detail .score-row.win .label { color: var(--text); }
+  #detail .score-row.win .fill { background: var(--accent); }
+  #detail .score-row .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  #detail .score-row.win .num { color: var(--text); }
   .tags { font-size: 12px; color: var(--muted); word-break: break-word; }
+  .tags button { margin: 3px 4px 0 0; }
   .chars { font-size: 12px; color: var(--ok); }
   .meta { font-size: 11px; color: #6c7688; display: flex; justify-content: space-between; gap: 8px; }
   .prior { font-size: 11px; color: var(--warn); }
@@ -209,57 +219,79 @@ INDEX_HTML = r"""<!doctype html>
   .tile .mark.bad { background: var(--bad); }
   #detail .truth { font-size: 12px; color: var(--ok); }
   #detail .truth.bad { color: var(--bad); }
+  @media (max-width: 560px) {
+    header { padding: 14px 0; }
+    .score .line { grid-template-columns: 50px 52px 1fr; gap: 5px; }
+    .score .wrong { grid-column: 1 / -1; }
+    .search .mode { flex: 1 0 100%; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <div class="grow">
-    <h1>分类效果 · 整理一个文件夹</h1>
-    <div class="sub">
-      四个类别是互斥的 softmax：<code>截图 / 插画 / 梗图 / 照片</code>。选一个文件夹、按下「开始分类」，
-      图片会按四类重新铺开；点开任何一张能看到<b>全部</b>四类的分数（手机端只收到冠军那一个）。
-      低于阈值就弃权，页面把它归到「未识别」。上传前会在浏览器里缩到长边 1024，原图尺寸单独一起发，
-      因为分类器只看得到 448 的方图，否则小图会被当成大图。
-    </div>
-  </div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true"></span>albumcat</div>
+  <span class="status grow" id="serviceStatus" role="status">正在连接本地服务…</span>
   <div class="row">
     <label class="sub" for="token">令牌</label>
     <input id="token" type="password" placeholder="服务端设了才要填" autocomplete="off">
   </div>
 </header>
 
-<div class="bar">
-  <button class="primary" id="run">开始分类</button>
-  <button id="stop" disabled>停止</button>
-  <button id="pickDir">选文件夹</button>
-  <button id="pickFiles">选图片</button>
-  <div class="progress">
-    <div class="text" id="ptext">还没有图片</div>
-    <div class="track"><div class="fill" id="pfill"></div></div>
+<main>
+<h1>图库</h1>
+<form class="search" id="search" aria-label="搜索图库">
+  <div class="mode" role="group" aria-label="搜索方式">
+    <button type="button" class="on" id="tagMode" aria-pressed="true">标签搜索</button>
+    <button type="button" id="semanticMode" aria-pressed="false">语义搜索</button>
+  </div>
+  <input id="query" type="search" placeholder="搜索标签，例如 初音未来、蓝发" aria-label="搜索词" autocomplete="off">
+  <button type="submit">搜索</button>
+  <button id="resetSearch" type="button" hidden>清除搜索</button>
+</form>
+<div class="feedback" id="searchStatus" role="status"></div>
+
+<div class="drop" id="drop">
+  <div>
+    <b>导入图片文件夹</b>
+    <div class="hint" id="importStatus">支持拖放文件夹和图片。建立索引时仅向当前服务发送缩小后的图片。</div>
   </div>
   <div class="row">
-    <button class="chip on" id="viewPool">全部平铺</button>
-    <button class="chip" id="viewGroups">按分类看</button>
-    <button class="chip" id="clear">清空</button>
+    <button class="primary" id="pickDir">选文件夹</button>
+    <button id="pickFiles">选图片</button>
   </div>
+</div>
+
+<div class="bar">
+  <button class="primary" id="run" disabled>建立索引</button>
+  <button id="stop" disabled>停止</button>
+  <div class="progress">
+    <div class="text" id="ptext" role="status">还没有图片</div>
+    <div class="track" id="progress" role="progressbar" aria-label="索引进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="pfill"></div></div>
+  </div>
+  <button id="clear" disabled>清空图库</button>
 </div>
 
 <input id="dir" type="file" webkitdirectory directory multiple hidden>
 <input id="files" type="file" accept="image/*" multiple hidden>
 
-<div class="drop" id="drop">
-  <b>把整个文件夹拖到这里</b>，或者点上面「选文件夹」；也可以拖单张图片、<b>Ctrl+V</b> 粘贴
-  <div class="hint">图片只在你的浏览器里排队，按下「开始分类」才会上传；不落盘、不联网</div>
-</div>
-
 <div class="score" id="score"></div>
-<div class="chips" id="chips"></div>
+<div class="gallery-head" id="galleryHead" hidden>
+  <div class="chips" id="chips" role="group" aria-label="图片类型"></div>
+  <div class="row" role="group" aria-label="图库视图">
+    <button class="chip on" id="viewPool" aria-pressed="true">平铺</button>
+    <button class="chip" id="viewGroups" aria-pressed="false">按类型分组</button>
+  </div>
+</div>
 
 <div class="tiles" id="pool"></div>
 <div id="groups"></div>
-<div class="empty" id="empty">还没有图片。选一个文件夹，或者把图片拖进来。</div>
+<div class="empty" id="empty" hidden></div>
+<nav class="pager" id="pager" aria-label="图库分页" hidden>
+  <button id="previous">上一页</button><span id="pageInfo"></span><button id="next">下一页</button>
+</nav>
+</main>
 
-<div id="detail">
+<dialog id="detail" aria-labelledby="dname">
   <div class="panel">
     <div class="pic"><img id="dimg" alt=""></div>
     <div class="body">
@@ -276,36 +308,49 @@ INDEX_HTML = r"""<!doctype html>
       <div class="err" id="derr"></div>
     </div>
   </div>
-</div>
+</dialog>
 
 <script>
 "use strict";
 
-const MAX_EDGE = 1024;        // what gets uploaded
-const THUMB_EDGE = 340;       // what gets tiled
-const BATCH = 4;              // /classify takes 24, but 4 in flight keeps it responsive
-const MAX_ITEMS = 1500;       // a browser tab, not a server
-const THUMB_WORKERS = 3;
+const MAX_EDGE = 1024;
+const BATCH = 4;
+const PAGE_SIZE = 96;
 const CLASS_FALLBACK = ["插画", "梗图", "照片", "截图"];
 const CLASS_COLOR = { "插画": "var(--draw)", "梗图": "var(--meme)", "照片": "var(--photo)", "截图": "var(--shot)" };
 const NONE_LABEL = "未识别";
 
 const items = [];
-let view = "pool";
+let view = "auto";
 let filter = "";
+let page = 0;
+let nextId = 0;
+let galleryGeneration = 0;
 let running = false;
 let stopFlag = false;
 let doneCount = 0;
 let totalCount = 0;
 let renderQueued = false;
+let mode = "tag";
+let query = "";
+let terms = [];
+let queryVector = null;
+let searchJob = null;
+let searchError = "";
+let semanticReady = null;
 // filled from /truth when the server was started with --truth-dir; empty
 // otherwise, in which case the page just never mentions accuracy
 let truth = { available: false, classes: {}, counts: {}, reason: "" };
 
 const $ = (id) => document.getElementById(id);
 const tokenInput = $("token");
-tokenInput.value = localStorage.getItem("albumcat-token") || "";
-tokenInput.addEventListener("change", () => localStorage.setItem("albumcat-token", tokenInput.value));
+try {
+  tokenInput.value = localStorage.getItem("albumcat-token") || "";
+} catch (_) { /* Storage can be disabled by the browser. */ }
+tokenInput.addEventListener("change", () => {
+  try { localStorage.setItem("albumcat-token", tokenInput.value); } catch (_) {}
+  loadService();
+});
 
 function head() {
   const headers = { "Content-Type": "application/json" };
@@ -316,7 +361,28 @@ function head() {
 
 function pct(x) { return (x * 100).toFixed(1); }
 function colorOf(label) { return CLASS_COLOR[label] || "var(--none)"; }
-function newId() { return (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); }
+
+async function requestJson(path, options = {}) {
+  const response = await fetch(path, { headers: head(), ...options });
+  const data = await response.json().catch(() => null);
+  if (response.status === 401) throw new Error("令牌不对，请核对服务端的 --token");
+  if (!response.ok || !data || data.ok === false) {
+    throw new Error(data?.error || "请求失败（HTTP " + response.status + "）");
+  }
+  return data;
+}
+
+async function loadService() {
+  try {
+    const data = await requestJson("/semantic");
+    semanticReady = Boolean(data.available && (data.text_available ?? data.text_model));
+    $("serviceStatus").textContent = semanticReady ? "服务已连接 · 语义搜索可用" : "服务已连接 · 语义搜索未就绪";
+  } catch (_) {
+    semanticReady = null;
+    $("serviceStatus").textContent = "未能连接服务";
+  }
+  schedule();
+}
 
 async function decode(file) {
   if (window.createImageBitmap) {
@@ -324,9 +390,13 @@ async function decode(file) {
   }
   return await new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("浏览器打不开这张图（可能是 HEIC / AVIF）"));
-    img.src = URL.createObjectURL(file);
+    const url = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("浏览器打不开这张图片"));
+    };
+    img.src = url;
   });
 }
 
@@ -340,8 +410,14 @@ async function toDataUrl(file, edge, quality) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
-  if (bitmap.close) bitmap.close();
+  const ctx = canvas.getContext("2d");
+  try {
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bitmap, 0, 0, w, h);
+  } finally {
+    if (bitmap.close) bitmap.close();
+  }
   return { url: canvas.toDataURL("image/jpeg", quality), width: w0, height: h0 };
 }
 
@@ -351,39 +427,43 @@ function isImage(file) {
   return !!file && (file.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || ""));
 }
 
-function addFiles(files) {
-  const list = Array.from(files || []).filter(isImage);
-  if (!list.length) return 0;
+function addFiles(entries) {
   const seen = new Set(items.map((it) => it.key));
   let added = 0;
-  for (const file of list) {
-    const path = file.webkitRelativePath || file.name || "pasted.jpg";
-    const key = path + "|" + (file.size || 0);
+  let images = 0;
+  for (const entry of entries) {
+    const file = entry.file || entry;
+    if (!isImage(file)) continue;
+    images++;
+    const path = entry.path || file.webkitRelativePath || file.name || "pasted.jpg";
+    const key = JSON.stringify([path, file.size, file.lastModified]);
     if (seen.has(key)) continue;
-    if (items.length >= MAX_ITEMS) break;
     seen.add(key);
     items.push({
-      id: newId(), key,
+      id: String(++nextId), key,
       name: file.name || "pasted.jpg",
       path,
       file,
-      thumb: "",
+      preview: "",
       result: null,
-      state: "pending",   // pending -> idle -> queued -> busy -> done | error
+      tags: [],
+      vector: null,
+      rankedWith: null,
+      similarity: null,
+      state: "idle",
       error: "",
     });
     added++;
   }
-  if (added) { schedule(); buildThumbs(); }
-  return added;
+  $("importStatus").textContent = added ? "已导入 " + added + " 张 · 共 " + items.length + " 张"
+    : images ? "这些图片已经在图库中" : "没有发现浏览器支持的图片";
+  schedule();
 }
 
-// Dropping a folder gives us entries, not files; walk them.  ``items`` has to be
-// read synchronously -- the DataTransfer is emptied as soon as we await.
 function entriesFrom(dt) {
   const entries = [];
   const plain = [];
-  for (const item of Array.from(dt.items || [])) {
+  for (const item of dt.items || []) {
     const entry = item.webkitGetAsEntry && item.webkitGetAsEntry();
     if (entry) entries.push(entry);
     else if (item.kind === "file") {
@@ -391,14 +471,14 @@ function entriesFrom(dt) {
       if (file) plain.push(file);
     }
   }
+  if (!entries.length && !plain.length) plain.push(...dt.files);
   return { entries, plain };
 }
 
-async function walkEntry(entry, out, depth) {
-  if (depth > 6 || out.length >= MAX_ITEMS) return;
+async function walkEntry(entry, out) {
   if (entry.isFile) {
     const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-    out.push(file);
+    out.push({ file, path: (entry.fullPath || file.name).replace(/^\//, "") });
     return;
   }
   if (!entry.isDirectory) return;
@@ -406,79 +486,61 @@ async function walkEntry(entry, out, depth) {
   while (true) {
     const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
     if (!batch.length) break;
-    for (const child of batch) await walkEntry(child, out, depth + 1);
+    for (const child of batch) await walkEntry(child, out);
   }
 }
 
 async function filesFromDrop(dt) {
   const { entries, plain } = entriesFrom(dt);
-  if (!entries.length) return plain;
-  const out = [];
-  for (const entry of entries) await walkEntry(entry, out, 0);
+  const out = plain;
+  for (const entry of entries) await walkEntry(entry, out);
   return out;
 }
 
-let thumbing = false;
-async function buildThumbs() {
-  if (thumbing) return;
-  thumbing = true;
-  try {
-    while (true) {
-      const next = items.filter((it) => it.state === "pending");
-      if (!next.length) break;
-      const batch = next.slice(0, THUMB_WORKERS);
-      batch.forEach((it) => { it.state = "building"; });
-      await Promise.all(batch.map(async (it) => {
-        try {
-          const shot = await toDataUrl(it.file, THUMB_EDGE, 0.72);
-          it.thumb = shot.url;
-          it.size = { width: shot.width, height: shot.height };
-          it.state = "idle";
-        } catch (err) {
-          it.state = "error";
-          it.error = String(err.message || err);
-        }
-      }));
-      schedule();
-    }
-  } finally {
-    thumbing = false;
-  }
-  updateControls();
-  schedule();
-  // anything that arrived while we were finishing
-  if (items.some((it) => it.state === "pending")) await buildThumbs();
+function previewOf(it) {
+  if (!it.preview) it.preview = URL.createObjectURL(it.file);
+  return it.preview;
 }
 
 // ---------------------------------------------------------------- classifying
 
-async function send(payload) {
-  let data = null;
+async function indexBatch(batch, payload) {
+  let results;
   try {
-    const res = await fetch("/classify", { method: "POST", headers: head(), body: JSON.stringify({ images: payload }) });
-    data = await res.json().catch(() => null);
-    if (!res.ok || !data || data.ok === false) {
-      const why = (data && (data.error || data.detail)) || ("HTTP " + res.status);
-      throw new Error(res.status === 401 ? "令牌不对（服务端启动时带了 --token）" : why);
-    }
+    const data = await requestJson("/classify", {
+      method: "POST", body: JSON.stringify({ images: payload }),
+    });
+    results = new Map((data.items || []).map((item) => [item.id, item]));
   } catch (err) {
-    for (const p of payload) {
-      const it = items.find((x) => x.id === p.id);
-      if (it) { it.state = "error"; it.error = String(err.message || err); }
+    for (const it of batch) {
+      if (it.state !== "busy") continue;
+      it.state = "error";
+      it.error = String(err.message || err);
     }
     return;
   }
-  for (const hit of data.items || []) {
-    const it = items.find((x) => x.id === hit.id);
-    if (!it) continue;
+  for (const it of batch) {
+    if (it.state !== "busy") continue;
+    const hit = results.get(it.id);
+    if (!hit?.ok) {
+      it.state = "error";
+      it.error = hit?.error || "服务端没有返回这张图片的索引";
+      continue;
+    }
+    const index = hit.index;
+    delete hit.index;
     it.result = hit;
-    if (hit.ok === false) { it.state = "error"; it.error = hit.error || "服务端没认下这张图"; }
-    else { it.state = "done"; it.error = ""; }
+    const tags = index?.tags || (hit.tags || []).concat(hit.hierarchical || []);
+    it.tags = tags.map(normalizeTag);
+    it.vector = decodeVector(index?.semantic);
+    it.rankedWith = null;
+    it.state = "done";
+    it.error = "";
   }
 }
 
 async function classifyAll() {
-  const todo = items.filter((it) => it.state === "idle" || it.state === "queued" || it.state === "error");
+  const todo = items.filter((it) => it.state === "idle" || it.state === "error");
   if (!todo.length || running) return;
   running = true;
   stopFlag = false;
@@ -488,44 +550,145 @@ async function classifyAll() {
   updateControls();
   schedule();
 
-  while (!stopFlag) {
-    const batch = items.filter((it) => it.state === "queued").slice(0, BATCH);
-    if (!batch.length) break;
-    batch.forEach((it) => { it.state = "busy"; });
-    schedule();
-    const payload = [];
-    const prepared = await Promise.all(batch.map(async (it) => {
-      try {
-        const { url, width: w0, height: h0 } = await toDataUrl(it.file, MAX_EDGE, 0.85);
-        return { id: it.id, name: it.name, image: url, width: w0, height: h0 };
-      } catch (err) {
-        it.state = "error";
-        it.error = String(err.message || err);
-        return null;
-      }
-    }));
-    for (const p of prepared) if (p) payload.push(p);
-    if (payload.length) await send(payload);
-    doneCount = Math.min(totalCount, doneCount + batch.length);
-    updateControls();
+  try {
+    for (let offset = 0; offset < todo.length && !stopFlag; offset += BATCH) {
+      const batch = todo.slice(offset, offset + BATCH);
+      batch.forEach((it) => { it.state = "busy"; });
+      schedule();
+      const prepared = await Promise.all(batch.map(async (it) => {
+        try {
+          const { url, width: w0, height: h0 } = await toDataUrl(it.file, MAX_EDGE, 0.85);
+          return { id: it.id, name: it.name, image: url, width: w0, height: h0, index: true };
+        } catch (err) {
+          it.state = "error";
+          it.error = String(err.message || err);
+          return null;
+        }
+      }));
+      if (stopFlag) break;
+      const payload = prepared.filter(Boolean);
+      if (payload.length) await indexBatch(batch, payload);
+      doneCount += batch.length;
+      schedule();
+    }
+  } finally {
+    todo.forEach((it) => { if (it.state === "queued" || it.state === "busy") it.state = "idle"; });
+    running = false;
+    stopFlag = false;
     schedule();
   }
+}
 
-  // a stop can land between decoding and sending; those must not stay spinning
-  items.forEach((it) => { if (it.state === "queued" || it.state === "busy") it.state = "idle"; });
-  running = false;
-  updateControls();
-  const stopped = stopFlag;
-  stopFlag = false;
-  if (!stopped) view = "groups";   // the point of the button: show the four piles
+// ---------------------------------------------------------------- searching
+
+function normalizeTag(value) {
+  return String(value).normalize("NFKC").toLowerCase().replace(/[\s_\-]+/g, "").trim();
+}
+
+function decodeVector(block) {
+  if (!block || block.dtype !== "float32" || !block.model || !Number.isInteger(block.dim) || block.dim <= 0) {
+    return null;
+  }
+  try {
+    const bytes = Uint8Array.from(atob(block.vector), (c) => c.charCodeAt(0));
+    if (bytes.length !== 4 * block.dim) return null;
+    const buffer = new DataView(bytes.buffer);
+    const values = new Float32Array(block.dim);
+    let sum = 0;
+    for (let i = 0; i < values.length; i++) {
+      values[i] = buffer.getFloat32(i * 4, true);
+      sum += values[i] * values[i];
+    }
+    if (!Number.isFinite(sum) || sum <= 0) return null;
+    const norm = Math.sqrt(sum);
+    for (let i = 0; i < values.length; i++) values[i] /= norm;
+    return { model: block.model, values };
+  } catch (_) {
+    return null;
+  }
+}
+
+function similarity(it) {
+  if (!queryVector || !it.vector || queryVector.model !== it.vector.model
+      || queryVector.values.length !== it.vector.values.length) return null;
+  if (it.rankedWith !== queryVector) {
+    const a = queryVector.values;
+    const b = it.vector.values;
+    let dot = 0;
+    for (let i = 0; i < a.length; i++) dot += a[i] * b[i];
+    it.similarity = Math.min(1, Math.max(-1, dot));
+    it.rankedWith = queryVector;
+  }
+  return it.similarity;
+}
+
+function clearSearch({ keepInput = false } = {}) {
+  searchJob?.abort();
+  searchJob = null;
+  query = "";
+  terms = [];
+  queryVector = null;
+  searchError = "";
+  page = 0;
+  if (!keepInput) $("query").value = "";
+}
+
+function chooseMode(value) {
+  if (value === mode) return;
+  clearSearch({ keepInput: true });
+  mode = value;
+  if (mode === "tag") runSearch();
   schedule();
+}
+
+async function runSearch() {
+  const text = $("query").value.trim();
+  clearSearch({ keepInput: true });
+  query = text;
+  if (!text) { schedule(); return; }
+  if (mode === "tag") {
+    terms = text.split(/[,，、]/).map(normalizeTag).filter(Boolean);
+    schedule();
+    return;
+  }
+  if (semanticReady === false) {
+    searchError = "当前服务没有加载可用的 Chinese-CLIP 文本模型";
+    schedule();
+    return;
+  }
+  if (!items.some((it) => it.vector)) {
+    searchError = items.length ? "请先建立语义索引，或检查服务端是否加载了 Chinese-CLIP" : "先导入图片并建立索引";
+    schedule();
+    return;
+  }
+  const job = new AbortController();
+  searchJob = job;
+  schedule();
+  try {
+    const data = await requestJson("/encode_text", {
+      method: "POST", body: JSON.stringify({ text, dtype: "float32" }), signal: job.signal,
+    });
+    if (searchJob !== job) return;
+    queryVector = decodeVector(data);
+    if (!queryVector) throw new Error("服务端返回了无效的语义向量");
+    if (!items.some((it) => similarity(it) !== null)) throw new Error("索引的语义模型与当前服务不一致，请重新导入");
+  } catch (err) {
+    if (searchJob === job) searchError = String(err.message || err);
+  } finally {
+    if (searchJob === job) {
+      searchJob = null;
+      schedule();
+    }
+  }
 }
 
 // ---------------------------------------------------------------- verdicts
 
 function winner(result) {
   if (!result || !result.classifiers || !result.classifiers.length) return null;
-  const cl = result.classifiers[0];
+  const cl = result.classifiers.find((item) => item.id === "kind")
+    || result.classifiers.find((item) => CLASS_FALLBACK.every((label) => item.labels.includes(label)));
+  if (!cl || !cl.scores.length) return null;
   let best = 0;
   cl.scores.forEach((s, i) => { if (s > cl.scores[best]) best = i; });
   return { cl, index: best, label: cl.labels[best], score: cl.scores[best] };
@@ -534,8 +697,9 @@ function winner(result) {
 function verdict(it) {
   if (it.state === "error") return { key: NONE_LABEL, label: "读不了", score: null, win: null };
   const win = winner(it.result);
-  if (!win) return { key: NONE_LABEL, label: "未识别", score: null, win: null };
-  if (win.score >= win.cl.threshold) return { key: win.label, label: win.label, score: win.score, win };
+  if (!win) return { key: NONE_LABEL, label: it.state === "done" ? "未识别" : "待索引", score: null, win: null };
+  const picked = "picked" in win.cl ? win.cl.picked : (win.score >= win.cl.threshold ? win.label : null);
+  if (picked) return { key: picked, label: picked, score: win.score, win };
   return { key: NONE_LABEL, label: "弃权", score: win.score, win };
 }
 
@@ -672,53 +836,86 @@ function schedule() {
 
 function render() {
   renderQueued = false;
-  const showPool = view === "pool";
+  const semanticSearch = mode === "semantic" && Boolean(query);
+  const automaticGroups = view === "auto" && !query && !running && items.some((it) => it.state === "done");
+  const showPool = semanticSearch || !(view === "groups" || automaticGroups);
   $("pool").style.display = showPool ? "" : "none";
   $("groups").style.display = showPool ? "none" : "";
-  $("viewPool").classList.toggle("on", showPool);
-  $("viewGroups").classList.toggle("on", !showPool);
-  // the dropzone is the hero until there are tiles to look at
+  setPressed("viewPool", showPool);
+  setPressed("viewGroups", !showPool);
+  setPressed("tagMode", mode === "tag");
+  setPressed("semanticMode", mode === "semantic");
+  $("viewGroups").disabled = semanticSearch;
+  $("query").placeholder = mode === "tag" ? "搜索标签，例如 初音未来、蓝发" : "描述想找的图片，例如 海边黄昏";
+  $("resetSearch").hidden = !$("query").value && !query;
+  $("galleryHead").hidden = !items.length;
   $("drop").classList.toggle("slim", items.length > 0);
 
-  if (!items.length) {
-    $("pool").textContent = "";
-    $("groups").textContent = "";
-    $("empty").style.display = "block";
-    $("chips").textContent = "";
-    $("score").textContent = "";
-    $("score").style.display = "none";
-    updateControls();
-    return;
+  const matches = searchMatches();
+  const filtered = matches.filter(matchesCategory);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  page = Math.min(page, pageCount - 1);
+  if (!showPool) {
+    const order = classLabels().concat([NONE_LABEL]);
+    filtered.sort((a, b) => {
+      const va = verdict(a);
+      const vb = verdict(b);
+      return order.indexOf(va.key) - order.indexOf(vb.key) || (vb.score ?? -1) - (va.score ?? -1);
+    });
   }
-  $("empty").style.display = "none";
+  const pageItems = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  $("pool").replaceChildren();
+  $("groups").replaceChildren();
+  if (showPool) renderPool(pageItems); else renderGroups(pageItems);
+  $("empty").hidden = !items.length || Boolean(pageItems.length) || Boolean(searchJob) || Boolean(searchError);
+  $("empty").textContent = query ? "没有符合当前搜索和类型筛选的图片。" : "这个类型下还没有图片。";
+  $("pager").hidden = pageCount <= 1;
+  $("previous").disabled = page <= 0;
+  $("next").disabled = page >= pageCount - 1;
+  $("pageInfo").textContent = "第 " + (page + 1) + " / " + pageCount + " 页 · " + filtered.length + " 张";
+
+  const indexed = items.filter((it) => it.state === "done").length;
+  const vectorCount = items.filter((it) => it.vector).length;
+  $("searchStatus").textContent = searchError || (searchJob ? "正在编码搜索词…"
+    : query ? "找到 " + filtered.length + " 张" + (indexed < items.length ? " · 部分图片尚未建立索引" : "")
+    : items.length ? (mode === "semantic" ? vectorCount + " 张可进行语义搜索" : indexed + " 张已建立标签索引")
+      : "");
+  $("searchStatus").classList.toggle("err", Boolean(searchError));
   renderScore();
-  if (showPool) renderPool(); else renderGroups();
-  renderChips();
+  renderChips(matches);
   updateControls();
 }
 
-// the chips and the two views have to agree on what a filter means, or "只看判错的"
-// would work in one view and silently do nothing in the other
-function visible(it) {
+function setPressed(id, pressed) {
+  $(id).classList.toggle("on", pressed);
+  $(id).setAttribute("aria-pressed", String(pressed));
+}
+
+function searchMatches() {
+  if (!query) return items;
+  if (mode === "tag") {
+    return items.filter((it) => it.state === "done"
+      && terms.every((term) => it.tags.some((tag) => tag.includes(term))));
+  }
+  return items.filter((it) => similarity(it) !== null)
+    .sort((a, b) => similarity(b) - similarity(a));
+}
+
+function matchesCategory(it) {
   if (filter === "__wrong") return isWrong(it);
   if (!filter) return true;
   return verdict(it).key === filter;
 }
 
-function renderPool() {
+function renderPool(list) {
   const pool = $("pool");
-  pool.textContent = "";
-  for (const it of items) {
-    if (!visible(it)) continue;
-    pool.appendChild(tile(it));
-  }
+  pool.append(...list.map(tile));
 }
 
-function renderGroups() {
+function renderGroups(pageItems) {
   const groups = $("groups");
-  groups.textContent = "";
   const by = new Map();
-  for (const it of items) {
+  for (const it of pageItems) {
     const key = verdict(it).key;
     if (!by.has(key)) by.set(key, []);
     by.get(key).push(it);
@@ -726,15 +923,8 @@ function renderGroups() {
   const labels = classLabels();
   const order = labels.concat([NONE_LABEL]);
   for (const key of order) {
-    const list = (by.get(key) || []).filter(visible);
+    const list = by.get(key) || [];
     if (!list.length) continue;
-    list.sort((a, b) => {
-      const sa = verdict(a).score, sb = verdict(b).score;
-      if (sa === null && sb === null) return 0;
-      if (sa === null) return 1;
-      if (sb === null) return -1;
-      return sb - sa;
-    });
     const section = document.createElement("section");
     section.className = "section";
     const h2 = document.createElement("h2");
@@ -745,7 +935,7 @@ function renderGroups() {
     h2.appendChild(document.createTextNode(key));
     const n = document.createElement("span");
     n.className = "n";
-    n.textContent = list.length + " 张 · " + Math.round((list.length / items.length) * 100) + "%";
+    n.textContent = "本页 " + list.length + " 张";
     h2.appendChild(n);
     const rule = document.createElement("span");
     rule.className = "rule";
@@ -761,14 +951,15 @@ function renderGroups() {
 
 function tile(it) {
   const v = verdict(it);
-  const el = document.createElement("div");
-  el.className = "tile" + (it.state === "done" ? " ready" : "");
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "tile";
   el.title = (truthOf(it) ? "标准答案 " + truthOf(it) + " · " : "") + (it.path || it.name);
 
   const img = document.createElement("img");
   img.alt = it.name;
   img.loading = "lazy";
-  if (it.thumb) img.src = it.thumb;
+  img.src = previewOf(it);
   el.appendChild(img);
 
   // a tick/cross only means something once the server answered
@@ -782,7 +973,7 @@ function tile(it) {
     el.appendChild(mark);
   }
 
-  if (it.state === "busy" || it.state === "building" || it.state === "pending") {
+  if (it.state === "busy") {
     const spin = document.createElement("div");
     spin.className = "spin";
     const dot = document.createElement("span");
@@ -792,7 +983,10 @@ function tile(it) {
   } else {
     const tag = document.createElement("span");
     tag.className = "tag";
-    tag.textContent = v.score === null ? v.label : v.label + " " + pct(v.score) + "%";
+    const sim = similarity(it);
+    tag.textContent = sim === null
+      ? (v.score === null ? v.label : v.label + " " + pct(v.score) + "%")
+      : v.label + " · 相似度 " + sim.toFixed(2);
     el.appendChild(tag);
   }
 
@@ -805,17 +999,20 @@ function tile(it) {
   return el;
 }
 
-function renderChips() {
+function renderChips(matches) {
   const counts = new Map();
-  for (const it of items) {
+  for (const it of matches) {
     const key = verdict(it).key;
     counts.set(key, (counts.get(key) || 0) + 1);
   }
   const chips = $("chips");
+  const focused = chips.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
   chips.textContent = "";
   const mk = (label, value, n, color) => {
     const el = document.createElement("button");
     el.className = "chip" + (filter === value ? " on" : "");
+    el.dataset.filter = value;
+    el.setAttribute("aria-pressed", String(filter === value));
     if (color) {
       const dot = document.createElement("span");
       dot.className = "dot";
@@ -826,49 +1023,37 @@ function renderChips() {
     const b = document.createElement("b");
     b.textContent = n;
     el.appendChild(b);
-    el.onclick = () => { filter = filter === value ? "" : value; schedule(); };
+    el.onclick = () => { filter = filter === value ? "" : value; page = 0; schedule(); };
     chips.appendChild(el);
+    if (focused === value) el.focus({ preventScroll: true });
   };
-  mk("全部", "", items.length, "");
-  const wrong = items.filter(isWrong).length;
-  if (wrong) {
-    const el = document.createElement("button");
-    el.className = "chip" + (filter === "__wrong" ? " on" : "");
-    el.textContent = "只看判错的 ";
-    const b = document.createElement("b");
-    b.textContent = wrong;
-    el.appendChild(b);
-    el.onclick = () => { filter = filter === "__wrong" ? "" : "__wrong"; schedule(); };
-    chips.appendChild(el);
-  }
+  mk("全部", "", matches.length, "");
   for (const label of classLabels().concat([NONE_LABEL])) {
-    const n = counts.get(label);
-    if (n) mk(label, label, n, colorOf(label));
+    mk(label, label, counts.get(label) || 0, colorOf(label));
   }
+  const wrong = matches.filter(isWrong).length;
+  if (wrong || filter === "__wrong") mk("只看判错的", "__wrong", wrong, "");
 }
 
 function updateControls() {
-  const pending = items.filter((it) => it.state === "pending" || it.state === "building").length;
   const idle = items.filter((it) => it.state === "idle").length;
   const failed = items.filter((it) => it.state === "error").length;
   const done = items.filter((it) => it.state === "done").length;
-  const busy = items.filter((it) => it.state === "busy" || it.state === "queued").length;
 
   const run = $("run");
-  run.disabled = running || !(idle || failed) || !!pending;
-  run.textContent = idle + failed ? "开始分类（" + (idle + failed) + " 张）" : "开始分类";
+  run.disabled = running || !(idle || failed);
+  run.textContent = running ? "正在建立索引" : idle ? "建立索引（" + (idle + failed) + " 张）"
+    : failed ? "重试（" + failed + " 张）" : "建立索引";
   $("stop").disabled = !running;
+  $("clear").disabled = !items.length;
 
   const total = items.length;
   let text, frac;
   if (running) {
-    text = "分类中 " + doneCount + " / " + totalCount + (busy ? "，在飞 " + busy : "");
+    text = "索引进度 " + doneCount + " / " + totalCount;
     frac = totalCount ? doneCount / totalCount : 0;
-  } else if (pending) {
-    text = "读取中，还剩 " + pending + " 张（共 " + total + " 张）";
-    frac = total ? (total - pending) / total : 0;
   } else if (total) {
-    text = done + " / " + total + " 张已分类" + (failed ? "（" + failed + " 张读不了）" : "");
+    text = done + " / " + total + " 张已索引" + (failed ? " · " + failed + " 张失败" : "");
     frac = total ? done / total : 0;
   } else {
     text = "还没有图片";
@@ -876,18 +1061,20 @@ function updateControls() {
   }
   $("ptext").textContent = text;
   $("pfill").style.width = Math.round(frac * 100) + "%";
+  $("progress").setAttribute("aria-valuenow", String(Math.round(frac * 100)));
 }
 
 // ---------------------------------------------------------------- detail sheet
 
 function openDetail(it) {
   const v = verdict(it);
-  $("dimg").src = it.thumb || "";
+  $("dimg").src = previewOf(it);
+  $("dimg").alt = it.name;
   $("dname").textContent = it.name;
   const size = it.result && it.result.size;
   const px = size && size.width && size.height ? size.width + "×" + size.height
     : (it.size ? it.size.width + "×" + it.size.height : "尺寸未知");
-  $("dmeta").textContent = (it.path !== it.name ? it.path : "") + " · " + px;
+  $("dmeta").textContent = (it.path !== it.name ? it.path + " · " : "") + px;
 
   const bars = $("dbars");
   bars.textContent = "";
@@ -896,7 +1083,7 @@ function openDetail(it) {
     const cl = win.cl;
     cl.labels.forEach((label, i) => {
       const row = document.createElement("div");
-      row.className = "bar" + (i === win.index && cl.scores[i] >= cl.threshold ? " win" : "");
+      row.className = "score-row" + (label === v.key ? " win" : "");
       const l = document.createElement("div");
       l.className = "label";
       l.textContent = label;
@@ -929,14 +1116,13 @@ function openDetail(it) {
     bars.appendChild(note);
   }
 
-  // Say it out loud when resolution moved the answer: this page exists to make
-  // the classifier's reasoning contestable, and an invisible adjustment is
-  // exactly the kind of thing that is impossible to argue about.
   const prior = win && win.cl.size_prior;
   if (prior && prior.delta) {
-    const raw = win.cl.raw_scores && win.index >= 0 ? win.cl.raw_scores[win.index] : null;
-    const moved = raw !== null && Math.abs(raw - win.cl.scores[win.index]) > 0.0005
-      ? "（" + prior.label + " " + pct(raw) + "% → " + pct(win.cl.scores[win.index]) + "%）"
+    const idx = win.cl.labels.indexOf(prior.label);
+    const raw = win.cl.raw_scores?.[idx];
+    const adjusted = win.cl.scores[idx];
+    const moved = Number.isFinite(raw) && Math.abs(raw - adjusted) > 0.0005
+      ? "（" + prior.label + " " + pct(raw) + "% → " + pct(adjusted) + "%）"
       : "";
     const sign = prior.delta > 0 ? "+" : "";
     $("dprior").textContent = "尺寸先验 " + prior.label + " " + sign + prior.delta.toFixed(2) + moved;
@@ -963,26 +1149,36 @@ function openDetail(it) {
   } else {
     $("dchars").style.display = "none";
   }
-  if (it.result && it.result.tags && it.result.tags.length) {
-    $("dtags").textContent = it.result.tags.slice(0, 30).join(" · ");
-    $("dtags").style.display = "block";
-  } else {
-    $("dtags").style.display = "none";
+  const tags = $("dtags");
+  tags.replaceChildren();
+  for (const label of it.result?.tags || []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chip";
+    button.textContent = label;
+    button.onclick = () => {
+      closeDetail();
+      mode = "tag";
+      $("query").value = label;
+      runSearch();
+      $("query").focus();
+    };
+    tags.appendChild(button);
   }
+  tags.hidden = !tags.childElementCount;
   $("derr").textContent = it.error || "";
   $("derr").style.display = it.error ? "block" : "none";
 
-  $("detail").classList.add("on");
+  $("detail").showModal();
 }
 
-function closeDetail() { $("detail").classList.remove("on"); }
+function closeDetail() { $("detail").close(); }
 
 // ---------------------------------------------------------------- wiring
 
 const drop = $("drop");
 $("pickDir").addEventListener("click", () => $("dir").click());
 $("pickFiles").addEventListener("click", () => $("files").click());
-drop.addEventListener("click", () => $("files").click());
 $("dir").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
 $("files").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
 
@@ -992,16 +1188,18 @@ $("files").addEventListener("change", (e) => { addFiles(e.target.files); e.targe
 ["dragleave", "drop"].forEach((name) => drop.addEventListener(name, (e) => {
   e.preventDefault(); drop.classList.remove("hot");
 }));
-drop.addEventListener("drop", (e) => {
-  if (!e.dataTransfer) return;
-  filesFromDrop(e.dataTransfer).then(addFiles).catch(() => {});
-});
-// dropping anywhere on the page works too -- aiming at a dashed box is fiddly
 document.addEventListener("dragover", (e) => { if (e.dataTransfer) e.preventDefault(); });
-document.addEventListener("drop", (e) => {
-  if (!e.dataTransfer || e.target === drop) return;
+document.addEventListener("drop", async (e) => {
+  if (!e.dataTransfer) return;
   e.preventDefault();
-  filesFromDrop(e.dataTransfer).then(addFiles).catch(() => {});
+  const generation = galleryGeneration;
+  $("importStatus").textContent = "正在读取导入的文件…";
+  try {
+    const entries = await filesFromDrop(e.dataTransfer);
+    if (generation === galleryGeneration) addFiles(entries);
+  } catch (_) {
+    if (generation === galleryGeneration) $("importStatus").textContent = "无法读取拖放的文件，请通过按钮选择文件夹";
+  }
 });
 document.addEventListener("paste", (e) => {
   const files = Array.from((e.clipboardData || {}).files || []);
@@ -1012,19 +1210,35 @@ $("run").addEventListener("click", classifyAll);
 $("stop").addEventListener("click", () => { stopFlag = true; });
 $("clear").addEventListener("click", () => {
   if (running) stopFlag = true;
+  galleryGeneration++;
+  if ($("detail").open) closeDetail();
+  items.forEach((it) => { if (it.preview) URL.revokeObjectURL(it.preview); });
   items.length = 0;
+  clearSearch();
   filter = "";
   doneCount = totalCount = 0;
-  view = "pool";
+  view = "auto";
+  $("importStatus").textContent = "支持拖放文件夹和图片。建立索引时仅向当前服务发送缩小后的图片。";
   schedule();
 });
-$("viewPool").addEventListener("click", () => { view = "pool"; schedule(); });
-$("viewGroups").addEventListener("click", () => { view = "groups"; schedule(); });
+$("tagMode").addEventListener("click", () => chooseMode("tag"));
+$("semanticMode").addEventListener("click", () => chooseMode("semantic"));
+$("search").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
+$("query").addEventListener("input", () => {
+  if (mode === "tag") runSearch();
+  else { clearSearch({ keepInput: true }); schedule(); }
+});
+$("resetSearch").addEventListener("click", () => { clearSearch(); $("query").focus(); schedule(); });
+$("viewPool").addEventListener("click", () => { view = "pool"; page = 0; schedule(); });
+$("viewGroups").addEventListener("click", () => { view = "groups"; page = 0; schedule(); });
+$("previous").addEventListener("click", () => { page--; schedule(); });
+$("next").addEventListener("click", () => { page++; schedule(); });
 $("dclose").addEventListener("click", closeDetail);
 $("detail").addEventListener("click", (e) => { if (e.target === $("detail")) closeDetail(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetail(); });
+$("detail").addEventListener("close", () => $("dimg").removeAttribute("src"));
 
 loadTruth();
+loadService();
 render();
 </script>
 </body>

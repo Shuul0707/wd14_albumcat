@@ -359,6 +359,7 @@ class TaggingService:
         name: str = "",
         width: int = 0,
         height: int = 0,
+        include_index: bool = False,
     ) -> dict:
         """One image, scored for a **human**: every class, not just the winner.
 
@@ -371,7 +372,8 @@ class TaggingService:
         ``width``/``height`` are the original pixels, which the browser page does
         send (it remembers them before downscaling). They drive the size prior;
         leaving them out is honest -- the classifier then says what it thinks from
-        the picture alone.
+        the picture alone. The gallery can also request a tag index and a CLIP
+        vector in the same pass.
         """
         from PIL import Image  # local import: keeps module import cheap
 
@@ -393,6 +395,14 @@ class TaggingService:
                 # ``image.size`` here would feed the size prior a lie.
                 origin_size=(int(width), int(height)),
             )
+
+            if include_index:
+                if item is not None and item.semantic is not None:
+                    semantic = self._pack_semantic(item.semantic, "float32")
+                elif not self.pipeline.registry.needs_semantic:
+                    semantic = self._semantic_block(image, "float32")
+                else:
+                    semantic = None
 
         flat, hierarchical = plan_to_tag_fields(plan, self.config.publish)
         classifiers: list[dict] = []
@@ -423,7 +433,7 @@ class TaggingService:
                 "picked": best[0] if best[1] >= manifest.threshold else None,
             })
 
-        return {
+        response = {
             "ok": True,
             "id": asset_id,
             "name": name,
@@ -440,6 +450,18 @@ class TaggingService:
             "needs_review": plan.needs_review,
             "notes": list(plan.notes)[:6],
         }
+        if include_index:
+            search_tags = [*flat, *hierarchical]
+            dictionary = self.tagdict
+            for prediction in (*tagset.general, *tagset.characters):
+                search_tags.extend((
+                    prediction.key, prediction.display, dictionary.chinese(prediction.key),
+                ))
+            response["index"] = {
+                "tags": list(dict.fromkeys(tag for tag in search_tags if tag)),
+                "semantic": semantic,
+            }
+        return response
 
     # -- ocr --------------------------------------------------------------- #
 
@@ -506,7 +528,9 @@ class TaggingService:
         except Exception as exc:  # noqa: BLE001 - degrade, never abort
             log.warning("semantic encode failed: %s", exc)
             return None
-        dtype = dtype or self.config.semantic.dtype
+        return self._pack_semantic(vector, dtype or self.config.semantic.dtype)
+
+    def _pack_semantic(self, vector, dtype: str) -> dict:
         return {
             "model": self.config.semantic.model_id,
             "dim": int(vector.shape[0]),
@@ -520,7 +544,11 @@ class TaggingService:
         return apply_vector_policy(payload, include_vector, dtype)
 
     def semantic_info(self) -> dict:
-        return {"ok": True, **self.semantic.info().to_dict()}
+        return {
+            "ok": True,
+            "text_available": self.semantic.text_available,
+            **self.semantic.info().to_dict(),
+        }
 
     def encode_text(self, text: str, dtype: str | None = None) -> dict:
         """Encode one query phrase. Raises SemanticUnavailable when text is off."""
@@ -844,6 +872,7 @@ class _Handler(BaseHTTPRequestHandler):
                         name=str(obj.get("name") or ""),
                         width=int(obj.get("width") or 0),
                         height=int(obj.get("height") or 0),
+                        include_index=obj.get("index") is True,
                     )
                 )
             except ValueError as exc:

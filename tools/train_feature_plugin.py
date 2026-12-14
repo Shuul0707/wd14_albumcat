@@ -295,6 +295,7 @@ def train_head(
     seed: int,
     loss: str = "bce",
     class_weights: np.ndarray | None = None,
+    base_logits: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[float]]:
     """Logistic regression by Adam. Returns folded weights.
 
@@ -307,7 +308,10 @@ def train_head(
     Returns ``(W, b, mu, sd, loss_history)`` where ``logits = ((X-mu)/sd) @ W.T + b``.
     Standardising first is what makes a single learning rate work for every
     dimension -- embeddings have wildly different scales per axis.
+    With ``base_logits``, the returned weights learn a correction to fixed scores.
     """
+    if base_logits is not None and base_logits.shape != Y.shape:
+        raise ValueError("base logits must have the same shape as the targets")
     mu = X.mean(axis=0)
     sd = X.std(axis=0) + 1e-6
     Xs = (X - mu) / sd
@@ -333,6 +337,8 @@ def train_head(
     softmax = loss == "ce"
     for step in range(1, epochs + 1):
         logits = Xs @ W.T + b
+        if base_logits is not None:
+            logits += base_logits
         if softmax:
             # Softmax cross-entropy. The one-hot target picks the true column.
             shifted = logits - logits.max(axis=1, keepdims=True)
