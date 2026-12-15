@@ -156,6 +156,9 @@ class CollectionLens with ChangeNotifier {
   }
 
   bool get showHeaders {
+    // Ranked selections use one plain SectionKey, independent of gallery layout.
+    if (fixedSort) return false;
+
     bool showAlbumHeaders() => !filters.any((v) => v is StoredAlbumFilter && !v.reversed);
 
     switch (sortFactor) {
@@ -426,7 +429,7 @@ class CollectionLens with ChangeNotifier {
     tileLayout = settings.getEffectiveCollectionTileLayout(_filters);
     sortFactor = settings.getEffectiveCollectionSortFactor(_filters);
     sortReverse = settings.getEffectiveCollectionSortReverse(_filters);
-    sectionFactor = settings.getEffectiveCollectionSectionFactor(_filters);
+    sectionFactor = fixedSort ? EntrySectionFactor.none : settings.getEffectiveCollectionSectionFactor(_filters);
     calendar = settings.calendar;
   }
 
