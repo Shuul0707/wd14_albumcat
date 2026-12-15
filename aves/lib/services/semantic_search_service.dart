@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:aves/model/app_vectors.dart';
+import 'package:aves/model/app_tags.dart';
+import 'package:aves/services/search_policy.dart';
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/services/ai_tagging_service.dart';
 import 'package:aves/services/hybrid_ranking.dart';
@@ -44,7 +46,11 @@ class HybridResult {
   final ParsedQuery query;
   final List<HybridHit> hits;
 
-  const HybridResult(this.query, this.hits);
+  final int compared;
+  final String? kind;
+  final bool fromPc;
+
+  const HybridResult(this.query, this.hits, {this.compared = 0, this.kind, this.fromPc = false});
 
   /// Whether any hit landed in the character band.
   bool get hasCharacterBand => hits.any((HybridHit hit) => hit.band > 0);
@@ -165,6 +171,7 @@ class SemanticSearchService {
     required String server,
     String token = '',
     bool withVector = true,
+    void Function()? onPcResponse,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return const ParsedQuery(text: '');
@@ -186,10 +193,12 @@ class SemanticSearchService {
       if (decoded is Map) {
         final body = Map<String, dynamic>.from(decoded);
         if (body['ok'] == true) {
-          return ParsedQuery.fromJson({
+          final parsed = ParsedQuery.fromJson({
             ...body,
             'vector': _decodeVectorBlock(body['vector']),
           });
+          onPcResponse?.call();
+          return parsed;
         }
         failure = body['error'];
       }
@@ -224,7 +233,20 @@ class SemanticSearchService {
     double minScore = 0.15,
     RankWeights weights = RankWeights.standard,
   }) async {
-    final parsed = await query(text, server: server, token: token);
+    final kind = pictureKind(text);
+    if (kind != null) {
+      final hits = <HybridHit>[];
+      var classified = 0;
+      for (final entry in entries) {
+        final tags = appTags.tagsOf(entry.id).intersection(pictureKinds);
+        if (tags.length != 1) continue;
+        classified++;
+        if (tags.contains(kind)) hits.add(HybridHit(entry, 1, matched: [kind]));
+      }
+      return HybridResult(ParsedQuery(text: text), hits, compared: classified, kind: kind);
+    }
+    var fromPc = false;
+    final parsed = await query(text, server: server, token: token, onPcResponse: () { fromPc = true; });
 
     // Raw cosines for the whole library: normalising them against the spread of
     // *this* result set is what makes the vector term actually discriminate.
@@ -244,13 +266,17 @@ class SemanticSearchService {
 
     final byId = {for (final entry in entries) entry.id: entry};
     final hits = <HybridHit>[];
+    raw.removeWhere((id, _) => !byId.containsKey(id));
+    final compared = raw.length;
+    final candidatesByScore = visualCandidates(raw, minScore);
     for (final r in ranked) {
       final entry = byId[r.entryId];
       if (entry == null) continue;
       final cosine = raw[r.entryId];
       // A character hit is always worth showing, however irrelevant the pixels
       // look; otherwise a photo needs either a tag hit or a real vector hit.
-      final relevant = r.band > 0 || r.tagScore > 0 || (cosine != null && cosine >= minScore);
+      final relevant = r.band > 0 || (r.tagScore > 0 && parsed.residual.trim().isEmpty) ||
+          candidatesByScore.contains(entry.id);
       if (!relevant) continue;
       hits.add(
         HybridHit(
@@ -264,7 +290,7 @@ class SemanticSearchService {
       );
       if (hits.length >= limit) break;
     }
-    return HybridResult(parsed, hits);
+    return HybridResult(parsed, hits, compared: compared, fromPc: fromPc);
   }
 
   /// Rank [entries] by similarity to [text].

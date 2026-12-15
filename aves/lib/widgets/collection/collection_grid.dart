@@ -691,7 +691,7 @@ class _CollectionScrollViewState extends State<_CollectionScrollView> with Widge
 
   Map<double, String> _getScrollCrumbs(List<SectionLayout> sectionLayouts) {
     final crumbs = <double, String>{};
-    if (sectionLayouts.length <= 1) return crumbs;
+    if (widget.collection.fixedSort || sectionLayouts.length <= 1) return crumbs;
 
     final maxOffset = sectionLayouts.last.maxOffset;
     void addAlbums(CollectionLens collection, List<SectionLayout> sectionLayouts, Map<double, String> crumbs) {

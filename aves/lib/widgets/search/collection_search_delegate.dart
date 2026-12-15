@@ -27,8 +27,9 @@ import 'package:aves/model/source/location/country.dart';
 import 'package:aves/model/source/location/place.dart';
 import 'package:aves/model/source/tag.dart';
 import 'package:aves/services/ai_tagging_service.dart';
-import 'package:aves/services/hybrid_ranking.dart';
+import 'package:aves/widgets/search/semantic_results.dart';
 import 'package:aves/services/semantic_search_service.dart';
+import 'package:aves/services/search_policy.dart';
 import 'package:aves/theme/icons.dart';
 import 'package:aves/widgets/collection/collection_page.dart';
 import 'package:aves/widgets/common/action_mixins/feedback.dart';
@@ -343,20 +344,16 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
   }
 
   var _selectingFromQuery = false;
-  bool _semanticRunning = false;
+
 
   @override
   Widget buildResults(BuildContext context) {
     if (_semanticWorthy) {
-      if (!_semanticRunning) {
-        _semanticRunning = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) => _selectSemantic(context));
-      }
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: CircularProgressIndicator(),
-        ),
+      final text = query.trim();
+      return SemanticResults(
+        key: ValueKey(text),
+        text: text,
+        load: () => _loadSemantic(text),
       );
     }
     // guard against multiple build calls
@@ -381,6 +378,7 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
   /// silently drop what the user typed.
   bool get _semanticWorthy {
     final text = query.trim();
+    if (pictureKind(text) != null) return true;
     if (text.isEmpty) return false;
     if (!SemanticSearchService.hasVectors) return false;
     if (settings.aiTaggingServer.trim().isEmpty) return false;
@@ -406,7 +404,7 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                '按意思搜「${query.trim()}」',
+                pictureKind(query) == null ? '按意思搜「${query.trim()}」' : '只看「${pictureKind(query)}」分类',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyLarge?.copyWith(color: color),
@@ -500,63 +498,15 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
     );
   }
 
-  Future<void> _selectSemantic(BuildContext context) async {
-    final text = query.trim();
-    try {
-      final (base, viaUsb) = await AiTaggingService.resolveReachable(settings.aiTaggingServer, token: settings.aiTaggingToken);
-      final entries = (parentCollection?.sortedEntries ?? source.visibleEntries).toList();
-      final result = await SemanticSearchService.searchHybrid(
-        text,
-        server: base,
-        token: settings.aiTaggingToken,
-        entries: entries,
-        // More than a screenful: the grid scrolls, and the tail is exactly where
-        // the description ("dark") and the vector do the sorting.
-        limit: 120,
-      );
-      if (!context.mounted) return;
-      if (result.hits.isEmpty) {
-        showFeedback(context, FeedbackType.warn, '没找到与「$text」相似的照片');
-        await _select(context, {_buildQueryFilter(true)});
-        return;
-      }
-      _jumpToSemanticPage(
-        context,
-        result.hits.map((hit) => hit.entry).toList(),
-        SemanticSearchInfo(
-          text: text,
-          parsed: result.query,
-          hitCount: result.hits.length,
-          characterMatched: result.hasCharacterBand,
-          viaUsb: viaUsb,
-        ),
-      );
-    } catch (error) {
-      if (!context.mounted) return;
-      // The tag table and the text tower live on the PC. Without it a semantic
-      // search cannot even be attempted, so say why and still show the photos
-      // Aves would have shown for this text.
-      showFeedback(context, FeedbackType.warn, error is AiTaggingException ? error.toString() : '语义搜索失败：$error');
-      await _select(context, {_buildQueryFilter(true)});
-    }
-  }
-
-  void _jumpToSemanticPage(BuildContext context, List<AvesEntry> entries, SemanticSearchInfo semantic) {
-    clean();
-    Navigator.maybeOf(context)?.pushAndRemoveUntil(
-      MaterialPageRoute(
-        settings: const RouteSettings(name: CollectionPage.routeName),
-        builder: (context) => CollectionPage(
-          source: source,
-          // no filters: the selection *is* the result, and filters would only
-          // re-sort or re-filter it against the order we just computed
-          filters: const {},
-          fixedSelection: entries,
-          fixedSort: true,
-          semantic: semantic,
-        ),
-      ),
-      (route) => false,
+  Future<HybridResult> _loadSemantic(String text) async {
+    final base = pictureKind(text) != null ? '' :
+        (await AiTaggingService.resolveReachable(settings.aiTaggingServer, token: settings.aiTaggingToken)).$1;
+    return SemanticSearchService.searchHybrid(
+      text,
+      server: base,
+      token: settings.aiTaggingToken,
+      entries: (parentCollection?.sortedEntries ?? source.visibleEntries).toList(),
+      limit: 120,
     );
   }
 

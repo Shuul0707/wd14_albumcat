@@ -1,3 +1,4 @@
+import 'package:aves/model/source/collection_lens.dart';
 import 'dart:async';
 
 import 'package:aves/l10n/l10n.dart';
@@ -62,6 +63,22 @@ void main() {
     await readyCompleter.future;
     return source;
   }
+
+  test('ranked search retains relevance order without date or album headers', () async {
+    final images = List.generate(20, (i) => FakeMediaStoreService.newImage(testAlbum, 'photo$i', id: i + 1, contentId: i + 1));
+    final lens = CollectionLens(source: MediaStoreSource(), fixedSelection: images, fixedSort: true, listenToSource: false);
+    addTearDown(lens.dispose);
+    lens.refresh();
+    expect(lens.sections.length, 1);
+    expect(lens.sections.values.single.map((e) => e.id), orderedEquals(List.generate(20, (i) => i + 1)));
+    lens.sortFactor = .date;
+    for (final group in [EntrySectionFactor.month, EntrySectionFactor.day, EntrySectionFactor.album]) {
+      lens.sectionFactor = group;
+      expect(lens.showHeaders, isFalse);
+    }
+    lens.sortFactor = .rating;
+    expect(lens.showHeaders, isFalse);
+  });
 
   test('initial load v. refresh race condition', () async {
     const latency = Duration(milliseconds: 100);

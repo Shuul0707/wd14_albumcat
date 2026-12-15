@@ -10,6 +10,7 @@ import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/entry/extensions/images.dart';
 import 'package:aves/model/entry/extensions/props.dart';
 import 'package:aves/services/android_debug_service.dart';
+import 'package:aves/services/tag_batch_results.dart';
 import 'package:collection/collection.dart';
 import 'package:http/http.dart' as http;
 
@@ -404,10 +405,8 @@ class AiTaggingService {
     }
 
     final outcomes = <AiTaggingOutcome>[];
-    for (final raw in results) {
-      if (raw is! Map) continue;
-      final id = int.tryParse('${raw['id']}');
-      if (id == null || !carried.containsKey(id)) continue;
+    for (final raw in matchTagResults(carried.keys, results)) {
+      final id = int.parse('${raw['id']}');
       if (raw['ok'] != true) {
         outcomes.add(AiTaggingOutcome(entryId: id, ok: false, error: '${raw['error']}'));
         continue;

@@ -30,6 +30,7 @@ class const CollectionSectionHeader({
   }
 
   Widget? _buildHeader(BuildContext context) {
+    if (collection.fixedSort) return null;
     switch (collection.sortFactor) {
       case .date:
         switch (collection.sectionFactor) {
