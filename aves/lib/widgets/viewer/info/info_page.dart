@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:aves/widgets/dialogs/manual_kind.dart';
 
 import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/entry/extensions/multipage.dart';
@@ -282,6 +283,8 @@ class _InfoPageContentState extends State<_InfoPageContent> {
             metadataNotifier: _metadataNotifier,
             onBackPressed: widget.goToViewer,
           ),
+          if (!settings.useTvLayout && entry.id > 0 && entry.mimeType.startsWith('image/'))
+            SliverToBoxAdapter(child: PictureKindTile(id: entry.id)),
           ValueListenableBuilder<bool>(
             valueListenable: _isBasicSectionVisibleNotifier,
             builder: (context, visible, child) {

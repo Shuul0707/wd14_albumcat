@@ -109,9 +109,9 @@ abstract class LocalMediaDb {
 
   Future<void> clearAppTags();
 
-  Future<Map<int, String>> loadAppTags();
+  Future<Map<int, String>> loadAppTags({Map<int, double>? memeScores, Map<int, String>? manualKinds});
 
-  Future<void> saveAppTags(Map<int, String> rows);
+  Future<void> saveAppTags(Map<int, String> rows, {Map<int, double>? memeScores, Map<int, String>? manualKinds});
 
   Future<void> removeAppTags(Set<int> ids);
 

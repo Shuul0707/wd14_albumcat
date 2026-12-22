@@ -101,8 +101,10 @@ class AppVectors with ChangeNotifier {
     required String model,
     int limit = 60,
     double minScore = 0.15,
+    Set<int>? allowedIds,
   }) {
-    _ensureMatrix(model);
+    if (limit <= 0 || (allowedIds != null && allowedIds.isEmpty)) return const [];
+    _ensureMatrix(model, query.length);
     final matrix = _matrix;
     if (matrix == null || _matrixIds.isEmpty || _dim != query.length) {
       return const [];
@@ -112,10 +114,12 @@ class AppVectors with ChangeNotifier {
     for (var i = 0; i < _dim; i++) {
       queryNorm += query[i] * query[i];
     }
-    queryNorm = queryNorm <= 0 ? 1.0 : math.sqrt(queryNorm);
+    if (!queryNorm.isFinite || queryNorm <= 0) return const [];
+    queryNorm = math.sqrt(queryNorm);
 
     final hits = <VectorHit>[];
     for (var row = 0; row < _matrixIds.length; row++) {
+      if (allowedIds != null && !allowedIds.contains(_matrixIds[row])) continue;
       final base = row * _dim;
       var dot = 0.0;
       var norm = 0.0;
@@ -124,7 +128,8 @@ class AppVectors with ChangeNotifier {
         dot += v * query[i];
         norm += v * v;
       }
-      final score = dot / (queryNorm * (norm <= 0 ? 1.0 : math.sqrt(norm)));
+      if (!norm.isFinite || norm <= 0) continue;
+      final score = dot / (queryNorm * math.sqrt(norm));
       if (score >= minScore) {
         hits.add(VectorHit(_matrixIds[row], score));
       }
@@ -157,13 +162,13 @@ class AppVectors with ChangeNotifier {
     _generation++;
   }
 
-  void _ensureMatrix(String model) {
-    if (_matrix != null && _matrixModel == model) return;
+  void _ensureMatrix(String model, int dim) {
+    if (_matrix != null && _matrixModel == model && _dim == dim) return;
 
     final ids = <int>[];
     final encoded = <AppVector>[];
     _byEntry.forEach((id, vector) {
-      if (vector.model == model) {
+      if (vector.model == model && vector.dim == dim) {
         ids.add(id);
         encoded.add(vector);
       }
@@ -177,13 +182,15 @@ class AppVectors with ChangeNotifier {
       return;
     }
 
-    final dim = encoded.first.dim;
     final matrix = Float32List(ids.length * dim);
     for (var row = 0; row < encoded.length; row++) {
       final vector = encoded[row];
-      if (vector.dim != dim) continue; // skip a stray row instead of crashing
-      final values = vector.decode();
-      matrix.setRange(row * dim, row * dim + dim, values);
+      try {
+        matrix.setRange(row * dim, row * dim + dim, vector.decode());
+      } on FormatException {
+        // Zero rows are skipped by nearest, so other photos remain searchable.
+        continue;
+      }
     }
 
     _matrixModel = model;

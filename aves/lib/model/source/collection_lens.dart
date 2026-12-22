@@ -4,6 +4,8 @@ import 'dart:collection';
 import 'package:aves/locale/aves_locale.dart';
 import 'package:aves/locale/calendar/calendar_utils.dart';
 import 'package:aves/model/entry/entry.dart';
+import 'package:aves/model/app_tags.dart';
+import 'package:aves/model/filters/covered/tag.dart';
 import 'package:aves/model/entry/extensions/multipage.dart';
 import 'package:aves/model/entry/extensions/props.dart';
 import 'package:aves/model/entry/sort.dart';
@@ -106,6 +108,7 @@ class CollectionLens with ChangeNotifier {
         }),
       );
       favourites.addListener(_onFavouritesChanged);
+      appTags.addListener(_onLocalTagsChanged);
     }
     _subscriptions.add(settings.updateStream.where(_isLayoutFactorEvent).listen((_) => _onLayoutFactorChanged()));
     refresh();
@@ -117,6 +120,7 @@ class CollectionLens with ChangeNotifier {
       ..forEach((sub) => sub.cancel())
       ..clear();
     favourites.removeListener(_onFavouritesChanged);
+    appTags.removeListener(_onLocalTagsChanged);
     filterChangeNotifier.dispose();
     layoutChangeNotifier.dispose();
     _disposeSyntheticEntries();
@@ -156,6 +160,9 @@ class CollectionLens with ChangeNotifier {
   }
 
   bool get showHeaders {
+    // Ranked selections use one plain SectionKey, independent of gallery layout.
+    if (fixedSort) return false;
+
     bool showAlbumHeaders() => !filters.any((v) => v is StoredAlbumFilter && !v.reversed);
 
     switch (sortFactor) {
@@ -213,6 +220,10 @@ class CollectionLens with ChangeNotifier {
   void _onFilterChanged() {
     refresh();
     filterChangeNotifier.notify();
+  }
+
+  void _onLocalTagsChanged() {
+    if (filters.any((f) => f is TagFilter || f is QueryFilter)) refresh();
   }
 
   void _applyFilters() {
@@ -426,7 +437,7 @@ class CollectionLens with ChangeNotifier {
     tileLayout = settings.getEffectiveCollectionTileLayout(_filters);
     sortFactor = settings.getEffectiveCollectionSortFactor(_filters);
     sortReverse = settings.getEffectiveCollectionSortReverse(_filters);
-    sectionFactor = settings.getEffectiveCollectionSectionFactor(_filters);
+    sectionFactor = fixedSort ? EntrySectionFactor.none : settings.getEffectiveCollectionSectionFactor(_filters);
     calendar = settings.calendar;
   }
 

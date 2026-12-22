@@ -9,6 +9,7 @@ import 'package:aves/model/entry/entry.dart';
 import 'package:aves/model/entry/extensions/props.dart';
 import 'package:aves/model/settings/settings.dart';
 import 'package:aves/services/ai_tagging_service.dart';
+import 'package:aves/services/search_policy.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Runs the external tagger over [entries] and stores the answers in Aves' own
@@ -77,7 +78,7 @@ class _AiTaggingPageState extends State<AiTaggingPage> {
       );
       _say(viaUsb ? '走 USB（数据线）：$base' : '走局域网：$base');
       final health = await AiTaggingService.health(base, token: settings.aiTaggingToken);
-      _say('连上了：$health');
+      _say('电脑已连接 · 分类模型 ${health["classifier"] ?? "版本未上报"}');
     } catch (error) {
       _say('连不上：${AiTaggingService.describeError(error)}');
     }
@@ -109,6 +110,7 @@ class _AiTaggingPageState extends State<AiTaggingPage> {
     // so it reads the counters at the end of the run, not at the start.
     String textTail() => _readText ? '，$texted 张认出了文字' : '';
     final stats = AiTaggingStats();
+    final counts = {for (final kind in pictureKinds) kind: 0};
     try {
       // What the user typed first, then the USB tunnel: with the cable plugged
       // in (`tools\phone_link.cmd`) the run works with no Wi-Fi at all, without
@@ -118,12 +120,15 @@ class _AiTaggingPageState extends State<AiTaggingPage> {
         token: settings.aiTaggingToken,
       );
       _say(viaUsb ? '电脑端在数据线上：$base' : '电脑端：$base');
+      final health = await AiTaggingService.health(base, token: settings.aiTaggingToken);
+      _say('电脑分类模型 ${health["classifier"] ?? "版本未上报"}');
       // Saved slice by slice instead of at the end: an interrupted run (phone
       // killed, cable pulled, computer gone) then keeps every tag the computer
       // had already answered, which is the difference between losing a batch and
       // losing the session.
       Future<void> save(List<AiTaggingOutcome> outcomes) async {
         final writes = <int, Set<String>>{};
+        final scores = <int, double>{};
         final vectors = <int, AppVector>{};
         final ocrs = <int, AppOcr>{};
         for (final outcome in outcomes) {
@@ -144,9 +149,14 @@ class _AiTaggingPageState extends State<AiTaggingPage> {
             continue;
           }
           writes[outcome.entryId] = selection;
+          if (selection.contains('梗图') && outcome.memeScore != null) {
+            scores[outcome.entryId] = outcome.memeScore!;
+          }
+          final kinds = selection.intersection(pictureKinds);
+          if (kinds.length == 1) counts[kinds.single] = counts[kinds.single]! + 1;
           tagged++;
         }
-        if (writes.isNotEmpty) await appTags.setTagsById(writes);
+        if (writes.isNotEmpty) await appTags.setTagsById(writes, memeScores: scores);
         // Vectors are stored even when no tag was published: a photo the tagger
         // had nothing to say about is still searchable by meaning.
         if (vectors.isNotEmpty) await appVectors.saveById(vectors);
@@ -176,6 +186,7 @@ class _AiTaggingPageState extends State<AiTaggingPage> {
       // line; what each photo actually says is in its info page.
       _say('完成：$tagged 张写了标签，$empty 张没认出来，$failed 张失败${textTail()}。');
       _say(stats.describe());
+      _say(_includeGeneral ? '本次分类 · ${counts.entries.map((e) => "${e.key} ${e.value}").join(" / ")}' : '只标角色已开启，本次没有更新画面分类。');
       debugPrint('albumcat-stats: ${stats.describe()}');
       if (_stopRequested) _say('（中途停止，已经保存的标签都留着了）');
     } catch (error) {
@@ -239,7 +250,7 @@ class _AiTaggingPageState extends State<AiTaggingPage> {
                 : (v) => setState(() {
                       settings.aiTaggingIncludeGeneral = v != true;
                     }),
-            title: const Text('只标角色（推荐）'),
+            title: const Text('只标角色（不生成四类标签）'),
             subtitle: const Text('关掉则连场景、服饰、画面类型（插画/梗图）一起标'),
           ),
           CheckboxListTile(

@@ -502,7 +502,7 @@ class _CollectionScrollViewState extends State<_CollectionScrollView> with Widge
     if (state == .resumed && _checkingStoragePermission) {
       _checkingStoragePermission = false;
       _isStoragePermissionGranted.then((granted) {
-        if (granted) {
+        if (mounted && granted) {
           widget.collection.source.init(scope: CollectionSource.fullScope);
         }
       });
@@ -691,7 +691,7 @@ class _CollectionScrollViewState extends State<_CollectionScrollView> with Widge
 
   Map<double, String> _getScrollCrumbs(List<SectionLayout> sectionLayouts) {
     final crumbs = <double, String>{};
-    if (sectionLayouts.length <= 1) return crumbs;
+    if (widget.collection.fixedSort || sectionLayouts.length <= 1) return crumbs;
 
     final maxOffset = sectionLayouts.last.maxOffset;
     void addAlbums(CollectionLens collection, List<SectionLayout> sectionLayouts, Map<double, String> crumbs) {
@@ -758,5 +758,5 @@ class _CollectionScrollViewState extends State<_CollectionScrollView> with Widge
     return crumbs;
   }
 
-  Future<bool> get _isStoragePermissionGranted => Future.wait(Permissions.storage.map((v) => v.status)).then((v) => v.any((status) => status.isGranted));
+  Future<bool> get _isStoragePermissionGranted => Future.wait(Permissions.storage.map((v) => v.status)).then(Permissions.canReadSelection);
 }

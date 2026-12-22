@@ -1,3 +1,5 @@
+import 'package:aves/model/app_ocr.dart';
+import 'package:aves/model/app_vector.dart';
 import 'package:aves/model/covers.dart';
 import 'package:aves/model/db/db.dart';
 import 'package:aves/model/dynamic_albums.dart';
@@ -22,6 +24,61 @@ class FakeAvesDb extends Fake implements LocalMediaDb {
 
   @override
   Future<void> removeIds(Set<int> ids, {Set<EntryDataType>? dataTypes}) => SynchronousFuture(null);
+
+  final _manualKinds = <int, String>{};
+  final _appTags = <int, String>{};
+
+  final _memeScores = <int,double>{};
+
+  @override
+  Future<Map<int, String>> loadAppTags({Map<int, double>? memeScores, Map<int, String>? manualKinds}) {
+    manualKinds?.addAll(_manualKinds);
+    memeScores?.addAll(_memeScores);
+    return SynchronousFuture(Map.of(_appTags));
+  }
+
+  @override
+  Future<void> saveAppTags(Map<int, String> rows, {Map<int, double>? memeScores, Map<int, String>? manualKinds}) async {
+    _memeScores.removeWhere((id, _) => rows.containsKey(id));
+    _memeScores.addAll(memeScores ?? {});
+    _manualKinds.removeWhere((id, _) => rows.containsKey(id));
+    _manualKinds.addAll(manualKinds ?? {});
+    _appTags.addAll(rows);
+  }
+
+  @override
+  Future<void> removeAppTags(Set<int> ids) async { _manualKinds.removeWhere((id, _) => ids.contains(id)); _appTags.removeWhere((id, _) => ids.contains(id)); _memeScores.removeWhere((id, _) => ids.contains(id)); }
+
+  @override
+  Future<void> clearAppTags() async { _manualKinds.clear(); _appTags.clear(); _memeScores.clear(); }
+
+  final _appVectors = <int, AppVector>{};
+
+  @override
+  Future<Map<int, AppVector>> loadAppVectors() => SynchronousFuture(Map.of(_appVectors));
+
+  @override
+  Future<void> saveAppVectors(Map<int, AppVector> rows) async => _appVectors.addAll(rows);
+
+  @override
+  Future<void> removeAppVectors(Set<int> ids) async => _appVectors.removeWhere((id, _) => ids.contains(id));
+
+  @override
+  Future<void> clearAppVectors() async => _appVectors.clear();
+
+  final _appOcr = <int, AppOcr>{};
+
+  @override
+  Future<Map<int, AppOcr>> loadAppOcr() => SynchronousFuture(Map.of(_appOcr));
+
+  @override
+  Future<void> saveAppOcr(Map<int, AppOcr> rows) async => _appOcr.addAll(rows);
+
+  @override
+  Future<void> removeAppOcr(Set<int> ids) async => _appOcr.removeWhere((id, _) => ids.contains(id));
+
+  @override
+  Future<void> clearAppOcr() async => _appOcr.clear();
 
   // entries
 
