@@ -25,19 +25,32 @@ class FakeAvesDb extends Fake implements LocalMediaDb {
   @override
   Future<void> removeIds(Set<int> ids, {Set<EntryDataType>? dataTypes}) => SynchronousFuture(null);
 
+  final _manualKinds = <int, String>{};
   final _appTags = <int, String>{};
 
-  @override
-  Future<Map<int, String>> loadAppTags() => SynchronousFuture(Map.of(_appTags));
+  final _memeScores = <int,double>{};
 
   @override
-  Future<void> saveAppTags(Map<int, String> rows) async => _appTags.addAll(rows);
+  Future<Map<int, String>> loadAppTags({Map<int, double>? memeScores, Map<int, String>? manualKinds}) {
+    manualKinds?.addAll(_manualKinds);
+    memeScores?.addAll(_memeScores);
+    return SynchronousFuture(Map.of(_appTags));
+  }
 
   @override
-  Future<void> removeAppTags(Set<int> ids) async => _appTags.removeWhere((id, _) => ids.contains(id));
+  Future<void> saveAppTags(Map<int, String> rows, {Map<int, double>? memeScores, Map<int, String>? manualKinds}) async {
+    _memeScores.removeWhere((id, _) => rows.containsKey(id));
+    _memeScores.addAll(memeScores ?? {});
+    _manualKinds.removeWhere((id, _) => rows.containsKey(id));
+    _manualKinds.addAll(manualKinds ?? {});
+    _appTags.addAll(rows);
+  }
 
   @override
-  Future<void> clearAppTags() async => _appTags.clear();
+  Future<void> removeAppTags(Set<int> ids) async { _manualKinds.removeWhere((id, _) => ids.contains(id)); _appTags.removeWhere((id, _) => ids.contains(id)); _memeScores.removeWhere((id, _) => ids.contains(id)); }
+
+  @override
+  Future<void> clearAppTags() async { _manualKinds.clear(); _appTags.clear(); _memeScores.clear(); }
 
   final _appVectors = <int, AppVector>{};
 

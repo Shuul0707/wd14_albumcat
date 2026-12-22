@@ -57,6 +57,14 @@ class SqfliteLocalMediaDb implements LocalMediaDb {
       version: 19,
     );
 
+    // Additive, nullable column keeps pre-Search6 databases readable both ways.
+    final columns = await _db.rawQuery('PRAGMA table_info($appTagTable)');
+    if (!columns.any((column) => column['name'] == 'memeScore')) {
+      await _db.execute('ALTER TABLE $appTagTable ADD COLUMN memeScore REAL');
+    }
+    if (!columns.any((column) => column['name'] == 'manualKind')) {
+      await _db.execute('ALTER TABLE $appTagTable ADD COLUMN manualKind TEXT');
+    }
     final maxIdRows = await _db.rawQuery('SELECT MAX(id) AS maxId FROM $entryTable');
     _lastId = (maxIdRows.firstOrNull?['maxId'] as int?) ?? 0;
   }
@@ -528,7 +536,7 @@ class SqfliteLocalMediaDb implements LocalMediaDb {
   }
 
   @override
-  Future<Map<int, String>> loadAppTags() async {
+  Future<Map<int, String>> loadAppTags({Map<int, double>? memeScores, Map<int, String>? manualKinds}) async {
     final result = <int, String>{};
     final cursor = await _db.queryCursor(appTagTable, bufferSize: _queryCursorBufferSize);
     while (await cursor.moveNext()) {
@@ -537,13 +545,17 @@ class SqfliteLocalMediaDb implements LocalMediaDb {
       final tags = row['tags'] as String?;
       if (id != null && tags != null) {
         result[id] = tags;
+        final manual = row['manualKind'];
+        if (manual is String) manualKinds?[id] = manual;
+        final score = row['memeScore'];
+        if (score is num && score >= 0 && score <= 1) memeScores?[id] = score.toDouble();
       }
     }
     return result;
   }
 
   @override
-  Future<void> saveAppTags(Map<int, String> rows) async {
+  Future<void> saveAppTags(Map<int, String> rows, {Map<int, double>? memeScores, Map<int, String>? manualKinds}) async {
     if (rows.isEmpty) return;
     final batch = _db.batch();
     rows.forEach((id, tags) => batch.insert(
@@ -551,6 +563,8 @@ class SqfliteLocalMediaDb implements LocalMediaDb {
       {
         'id': id,
         'tags': tags,
+        'memeScore': memeScores?[id],
+        'manualKind': manualKinds?[id],
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     ));

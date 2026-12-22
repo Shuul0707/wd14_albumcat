@@ -1,3 +1,4 @@
+import 'package:aves/services/palette_search.dart';
 import 'package:aves/locale/calendar/calendar_utils.dart';
 import 'package:aves/model/app_ocrs.dart';
 import 'package:aves/model/dynamic_albums.dart';
@@ -30,6 +31,7 @@ import 'package:aves/services/ai_tagging_service.dart';
 import 'package:aves/widgets/search/semantic_results.dart';
 import 'package:aves/services/semantic_search_service.dart';
 import 'package:aves/services/search_policy.dart';
+import 'package:aves/services/color_policy.dart';
 import 'package:aves/theme/icons.dart';
 import 'package:aves/widgets/collection/collection_page.dart';
 import 'package:aves/widgets/common/action_mixins/feedback.dart';
@@ -344,10 +346,44 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
   }
 
   var _selectingFromQuery = false;
+  TagFilter? _selectedTag;
 
+  @override
+  void showSuggestions(BuildContext context) {
+    _selectedTag = null;
+    _selectingFromQuery = false;
+    super.showSuggestions(context);
+  }
+
+  List<AvesEntry> _scope() => (parentCollection?.sortedEntries ?? source.visibleEntries).toList();
+
+  // A chip is a read-only search in the current scope. Do not mutate the
+  // parent lens, navigate away from the search page, or request file access.
+  bool prepareSuggestion(CollectionFilter filter) {
+    if (filter.reversed) return false;
+    if (filter is TagFilter && filter.tag.isNotEmpty) {
+      query = filter.tag;
+      _selectedTag = pictureKinds.contains(filter.tag) ? null : filter;
+    } else if (filter is QueryFilter && _canSearch(filter.query.trim())) {
+      query = filter.query.trim();
+      _selectedTag = null;
+    } else {
+      return false;
+    }
+    return true;
+  }
 
   @override
   Widget buildResults(BuildContext context) {
+    final tag = _selectedTag;
+    if (tag != null && tag.tag == query) {
+      return SemanticResults(
+        key: ValueKey(tag),
+        text: tag.tag,
+        exactTag: true,
+        load: () async => SemanticSearchService.exactTag(tag.tag, _scope()),
+      );
+    }
     if (_semanticWorthy) {
       final text = query.trim();
       return SemanticResults(
@@ -376,9 +412,12 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
   /// Aves' own query syntax: `tag:x`, `#hash`, `rating>3` and a bare number mean
   /// something precise, and reinterpreting them as a picture description would
   /// silently drop what the user typed.
-  bool get _semanticWorthy {
-    final text = query.trim();
-    if (pictureKind(text) != null) return true;
+  bool _localColor(String text) => paletteQuery(text) != null && (parentCollection?.sortedEntries.length ?? source.visibleEntries.length) <= colorPoolSize;
+
+  bool get _semanticWorthy => _canSearch(query.trim());
+
+  bool _canSearch(String text) {
+    if (pictureKind(text) != null || paletteQuery(text) != null) return true;
     if (text.isEmpty) return false;
     if (!SemanticSearchService.hasVectors) return false;
     if (settings.aiTaggingServer.trim().isEmpty) return false;
@@ -404,7 +443,11 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                pictureKind(query) == null ? '按意思搜「${query.trim()}」' : '只看「${pictureKind(query)}」分类',
+                paletteQuery(query) != null
+                    ? '按颜色搜「${query.trim()}」'
+                    : pictureKind(query) == null
+                    ? '按意思搜「${query.trim()}」'
+                    : '只看「${pictureKind(query)}」分类',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyLarge?.copyWith(color: color),
@@ -499,13 +542,12 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
   }
 
   Future<HybridResult> _loadSemantic(String text) async {
-    final base = pictureKind(text) != null ? '' :
-        (await AiTaggingService.resolveReachable(settings.aiTaggingServer, token: settings.aiTaggingToken)).$1;
+    final base = pictureKind(text) != null || _localColor(text) || settings.aiTaggingServer.trim().isEmpty ? '' : (await AiTaggingService.resolveReachable(settings.aiTaggingServer, token: settings.aiTaggingToken)).$1;
     return SemanticSearchService.searchHybrid(
       text,
       server: base,
       token: settings.aiTaggingToken,
-      entries: (parentCollection?.sortedEntries ?? source.visibleEntries).toList(),
+      entries: _scope(),
       limit: 120,
     );
   }
@@ -534,6 +576,11 @@ class CollectionSearchDelegate extends AvesSearchDelegate with FeedbackMixin, Va
       }
     }
 
+    if (!context.mounted) return;
+    if (newFilters.length == 1 && !settings.useTvLayout && prepareSuggestion(newFilters.single)) {
+      showResults(context);
+      return;
+    }
     if (parentCollection != null) {
       _applyToParentCollectionPage(context, newFilters);
     } else {

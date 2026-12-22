@@ -502,7 +502,7 @@ class _CollectionScrollViewState extends State<_CollectionScrollView> with Widge
     if (state == .resumed && _checkingStoragePermission) {
       _checkingStoragePermission = false;
       _isStoragePermissionGranted.then((granted) {
-        if (granted) {
+        if (mounted && granted) {
           widget.collection.source.init(scope: CollectionSource.fullScope);
         }
       });
@@ -758,5 +758,5 @@ class _CollectionScrollViewState extends State<_CollectionScrollView> with Widge
     return crumbs;
   }
 
-  Future<bool> get _isStoragePermissionGranted => Future.wait(Permissions.storage.map((v) => v.status)).then((v) => v.any((status) => status.isGranted));
+  Future<bool> get _isStoragePermissionGranted => Future.wait(Permissions.storage.map((v) => v.status)).then(Permissions.canReadSelection);
 }

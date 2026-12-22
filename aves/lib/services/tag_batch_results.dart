@@ -1,3 +1,14 @@
+// Only the classifier score belongs here, never a WD14 tag with the same name.
+double? memeConfidence(Object? tags) {
+  if (tags is! List) return null;
+  for (final tag in tags) {
+    if (tag is! Map || tag['source'] != 'kind' || tag['label'] != '梗图') continue;
+    final score = tag['score'];
+    if (score is num && score >= 0 && score <= 1) return score.toDouble();
+  }
+  return null;
+}
+
 /// Match by ID before saving anything. Ambiguous rows cannot safely supply tags.
 List<Map> matchTagResults(Iterable<int> requested, List<dynamic> results) {
   final rows = <String, Map?>{for (final id in requested) '$id': null};

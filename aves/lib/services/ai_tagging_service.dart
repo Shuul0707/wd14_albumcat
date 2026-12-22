@@ -22,6 +22,7 @@ class AiTaggingOutcome {
   /// The subset of [tags] that is hierarchical, e.g. `角色|Shameimaru Aya`.
   final Set<String> hierarchical;
   final Set<String> characters;
+  final double? memeScore;
   final bool needsReview;
   /// Chinese-CLIP embedding for this photo, when the service had a model.
   final AppVector? vector;
@@ -35,6 +36,7 @@ class AiTaggingOutcome {
     this.tags = const {},
     this.hierarchical = const {},
     this.characters = const {},
+    this.memeScore,
     this.needsReview = false,
     this.vector,
     this.ocr,
@@ -415,6 +417,7 @@ class AiTaggingService {
         entryId: id,
         ok: true,
         tags: _stringSet(raw['flat']),
+        memeScore: memeConfidence(raw['tags']),
         hierarchical: _stringSet(raw['hierarchical']),
         characters: _stringSet(
           (raw['characters'] as List?)?.map((c) => c is Map ? '${c['label']}' : '$c'),
@@ -458,6 +461,9 @@ class AiTaggingService {
   /// 640dp lands on 1280px at 2x density, and higher at 3x (the service caps
   /// the detector input anyway). Only photos that still need OCR pay for it.
   static const double ocrExtentDip = 640;
+
+  static Future<Uint8List?> colorThumbnail(AvesEntry entry) async =>
+      (await _thumbnailBytes(entry, 64, null))?.$1;
 
   static Future<(Uint8List, String)?> _thumbnailBytes(AvesEntry entry, double extentDip, AiTaggingStats? stats) async {
     if (extentDip <= 0) extentDip = 1;

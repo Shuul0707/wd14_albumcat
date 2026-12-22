@@ -128,6 +128,7 @@ class _AiTaggingPageState extends State<AiTaggingPage> {
       // losing the session.
       Future<void> save(List<AiTaggingOutcome> outcomes) async {
         final writes = <int, Set<String>>{};
+        final scores = <int, double>{};
         final vectors = <int, AppVector>{};
         final ocrs = <int, AppOcr>{};
         for (final outcome in outcomes) {
@@ -148,11 +149,14 @@ class _AiTaggingPageState extends State<AiTaggingPage> {
             continue;
           }
           writes[outcome.entryId] = selection;
+          if (selection.contains('梗图') && outcome.memeScore != null) {
+            scores[outcome.entryId] = outcome.memeScore!;
+          }
           final kinds = selection.intersection(pictureKinds);
           if (kinds.length == 1) counts[kinds.single] = counts[kinds.single]! + 1;
           tagged++;
         }
-        if (writes.isNotEmpty) await appTags.setTagsById(writes);
+        if (writes.isNotEmpty) await appTags.setTagsById(writes, memeScores: scores);
         // Vectors are stored even when no tag was published: a photo the tagger
         // had nothing to say about is still searchable by meaning.
         if (vectors.isNotEmpty) await appVectors.saveById(vectors);

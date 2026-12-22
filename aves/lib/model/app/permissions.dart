@@ -1,6 +1,9 @@
 import 'package:permission_handler/permission_handler.dart';
 
 class Permissions {
+  static bool canReadSelection(Iterable<PermissionStatus> statuses) =>
+      statuses.any((s) => s == PermissionStatus.granted || s == PermissionStatus.limited);
+
   static const storage = [
     Permission.storage,
     // for media access on Android >=13
